@@ -12,6 +12,7 @@ use Crustum\Scheduling\Event\ScheduledTaskFinished;
 use Crustum\Scheduling\Event\ScheduledTaskSkipped;
 use Crustum\Scheduling\Event\ScheduledTaskStarting;
 use Crustum\Scheduling\Schedule;
+use Crustum\Scheduling\ScheduledTaskSkipReasonEnum;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
 
 /**
@@ -85,16 +86,17 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             }
 
             if ($paused && !$event->runsWhenPaused()) {
-                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event));
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::Paused));
                 continue;
             }
 
             if (!$event->filtersPass()) {
-                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event));
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::ConditionNotMet));
                 continue;
             }
 
             if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::RanOnAnotherServer));
                 if ($verbose) {
                     $io->info(sprintf('Skipping [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
                 }
@@ -217,7 +219,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
 
                 if ($paused && !$event->runsWhenPaused()) {
-                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event));
+                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::Paused));
                     continue;
                 }
 
@@ -231,6 +233,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
 
                 if (!$event->filtersPass()) {
+                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::ConditionNotMet));
                     if ($verbose) {
                         $io->info(sprintf('Skipping repeatable [%s] - other filters did not pass.', $event->getSummaryForDisplay()));
                     }

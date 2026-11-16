@@ -8,7 +8,9 @@ use BadMethodCallException;
 use Cake\Cache\Cache;
 use Cake\Chronos\Chronos;
 use Cake\Core\Configure;
+use Cake\Event\EventManager;
 use Closure;
+use DateInterval;
 use DateTimeInterface;
 use RuntimeException;
 use UnitEnum;
@@ -483,6 +485,42 @@ class Schedule
     public static function alwaysOnOneServer(bool $value = true): void
     {
         static::$alwaysOnOneServer = $value;
+    }
+
+    /**
+     * Register a callback to be invoked when a scheduled task runs for longer than a given amount of time.
+     *
+     * Threshold numerics are milliseconds (Cake runtimes are recorded in milliseconds).
+     * `DateInterval` months/years are approximated (30/365 days).
+     *
+     * @param \DateTimeInterface|\DateInterval|float|int $threshold Threshold in milliseconds (numeric) or point/span to convert
+     * @param callable $handler Callback invoked with the event and runtime in milliseconds
+     * @return void
+     */
+    public function whenTaskRunsLongerThan(DateTimeInterface|DateInterval|float|int $threshold, callable $handler): void
+    {
+        if ($threshold instanceof DateTimeInterface) {
+            $thresholdMs = (float)max(0, $threshold->getTimestamp() - time()) * 1000.0;
+        } elseif ($threshold instanceof DateInterval) {
+            $thresholdMs = (float)(
+                (($threshold->y * 365 + $threshold->m * 30 + $threshold->d) * 86400)
+                + $threshold->h * 3600 + $threshold->i * 60 + $threshold->s
+            ) * 1000.0;
+        } else {
+            $thresholdMs = (float)$threshold;
+        }
+
+        $listener = function ($event) use ($thresholdMs, $handler): void {
+            $runtime = $event->getData('runtime');
+            if (!is_numeric($runtime) || (float)$runtime <= $thresholdMs) {
+                return;
+            }
+
+            $handler($event->getData('event'), (float)$runtime);
+        };
+
+        EventManager::instance()->on('Scheduling.ScheduledTaskFinished', $listener);
+        EventManager::instance()->on('Scheduling.ScheduledTaskFailed', $listener);
     }
 
     /**

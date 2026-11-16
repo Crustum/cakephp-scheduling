@@ -149,4 +149,70 @@ class ScheduleListCommandTest extends TestCase
 
         \Cake\Chronos\Chronos::setTestNow();
     }
+
+    public function testListJsonOutputsEmptyArrayWhenNoEvents(): void
+    {
+        $schedule = new Schedule();
+        $this->mockService(Schedule::class, fn(): \Crustum\Scheduling\Schedule => $schedule);
+
+        $this->exec('schedule list --json');
+
+        $this->assertExitSuccess();
+        $this->assertSame('[]', trim($this->_out->output()));
+    }
+
+    public function testListJsonUsesPerEventTimezone(): void
+    {
+        \Cake\Chronos\Chronos::setTestNow('2023-01-01 00:00:00 UTC');
+        $previousTimezone = Configure::read('App.defaultTimezone');
+        Configure::write('App.defaultTimezone', 'UTC');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('inspire')->cron('0 9 * * *')->timezone('Europe/Zurich');
+            $schedule->command('inspire')->daily();
+
+            $this->mockService(Schedule::class, fn(): \Crustum\Scheduling\Schedule => $schedule);
+
+            $this->exec('schedule list --json');
+
+            $this->assertExitSuccess();
+
+            $data = json_decode($this->_out->output(), true);
+            $this->assertIsArray($data);
+            $this->assertCount(2, $data);
+            $this->assertSame('0 9 * * *', $data[0]['expression']);
+            $this->assertSame('Europe/Zurich', $data[0]['timezone']);
+            $this->assertSame('UTC', $data[1]['timezone']);
+            $this->assertArrayHasKey('next_due_date', $data[0]);
+            $this->assertArrayHasKey('has_mutex', $data[0]);
+            $this->assertArrayNotHasKey('environments', $data[0]);
+        } finally {
+            \Cake\Chronos\Chronos::setTestNow();
+            Configure::write('App.defaultTimezone', $previousTimezone);
+        }
+    }
+
+    public function testListJsonConvertsExpressionsToTimezoneOption(): void
+    {
+        \Cake\Chronos\Chronos::setTestNow('2026-01-15 12:00:00');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('inspire')->cron('0 9 * * *')->timezone('Europe/Zurich');
+
+            $this->mockService(Schedule::class, fn(): \Crustum\Scheduling\Schedule => $schedule);
+
+            $this->exec('schedule list --timezone=UTC --json');
+
+            $this->assertExitSuccess();
+
+            $data = json_decode($this->_out->output(), true);
+            $this->assertIsArray($data);
+            $this->assertSame('0 8 * * *', $data[0]['expression']);
+            $this->assertSame('UTC', $data[0]['timezone']);
+        } finally {
+            \Cake\Chronos\Chronos::setTestNow();
+        }
+    }
 }

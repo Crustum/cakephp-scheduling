@@ -101,6 +101,19 @@ class SchedulePauseResumeCommandTest extends TestCase
         $this->assertFalse(Schedule::shouldInterrupt());
     }
 
+    public function testInterruptErrorsWhenDisabled(): void
+    {
+        Schedule::$interruptible = false;
+
+        $this->exec('schedule interrupt');
+
+        $this->assertExitError();
+        $this->assertErrorContains('Schedule interrupting is currently disabled.');
+        $this->assertNull(
+            \Cake\Cache\Cache::read(Schedule::INTERRUPT_CACHE_KEY, Schedule::controlCacheStore())
+        );
+    }
+
     public function testPausedRunSkipsEventsUnlessEvenWhenPaused(): void
     {
         Schedule::pause();

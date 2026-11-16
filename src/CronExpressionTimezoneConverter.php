@@ -58,7 +58,7 @@ class CronExpressionTimezoneConverter
      * @param \DateTimeZone $defaultTimezone The default display timezone
      * @return \DateTimeZone
      */
-    protected static function resolveEventTimezone(Event $event, DateTimeZone $defaultTimezone): DateTimeZone
+    public static function resolveEventTimezone(Event $event, DateTimeZone $defaultTimezone): DateTimeZone
     {
         if ($event->timezone instanceof DateTimeZone) {
             return $event->timezone;

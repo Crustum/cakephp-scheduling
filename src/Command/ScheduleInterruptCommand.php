@@ -48,6 +48,12 @@ class ScheduleInterruptCommand extends BaseSchedulerCommand
      */
     public function execute(Arguments $args, ConsoleIo $io): ?int
     {
+        if (!Schedule::$interruptible) {
+            $io->error('Schedule interrupting is currently disabled.');
+
+            return static::CODE_ERROR;
+        }
+
         Schedule::interrupt();
 
         $io->success('Broadcasting schedule interrupt signal.');

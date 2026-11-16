@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0]
+
+### Added
+- `schedule list --json` mode: one row per converted expression (`expression`, `command`, `description`, `next_due_date`, `next_due_date_human`, `timezone`, `has_mutex`, `repeat_seconds`, `on_one_server`); without `--timezone` each event renders in its own timezone
+- `Schedule::whenTaskRunsLongerThan()` to invoke a callback when a task's runtime (milliseconds) exceeds a threshold
+- `ScheduledTaskSkipReason` (`condition_not_met`, `paused`, `ran_on_another_server`) carried as `reason` on the `Scheduling.ScheduledTaskSkipped` event data
+- `Scheduling.ScheduledTaskSkipped` is now dispatched when a task is skipped because it already ran on another server, when filters do not pass (including repeatable events), and when the scheduler is paused
+
+### Fixed
+- `schedule interrupt` now errors when schedule interrupting is disabled instead of broadcasting a signal
+
 ## [1.3.0] 2026-10-22
 
 ### Added

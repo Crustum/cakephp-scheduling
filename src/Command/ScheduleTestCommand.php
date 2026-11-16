@@ -37,7 +37,7 @@ class ScheduleTestCommand extends BaseSchedulerCommand
         $parser
             ->setDescription(self::getDescription())
             ->addArgument('index', [
-                'help' => 'The index number of the command to run (from schedule:list)',
+                'help' => 'The index number of the command to run (from schedule list)',
                 'required' => true,
             ])
             ->addOption('force', [
