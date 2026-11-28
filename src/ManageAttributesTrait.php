@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use DateTimeZone;
+
 /**
  * Manage Attributes Trait
  *
@@ -29,7 +31,7 @@ trait ManageAttributesTrait
      *
      * @var \DateTimeZone|string|null
      */
-    public $timezone;
+    public DateTimeZone|string|null $timezone = null;
 
     /**
      * The user the command should run as.
@@ -227,7 +229,7 @@ trait ManageAttributesTrait
      * @param callable|bool $callback The callback or boolean value
      * @return $this
      */
-    public function when($callback)
+    public function when(callable|bool $callback)
     {
         $this->filters[] = is_callable($callback) ? $callback : (fn() => $callback);
 
@@ -240,7 +242,7 @@ trait ManageAttributesTrait
      * @param callable|bool $callback The callback or boolean value
      * @return $this
      */
-    public function skip($callback)
+    public function skip(callable|bool $callback)
     {
         $this->rejects[] = is_callable($callback) ? $callback : (fn() => $callback);
 

@@ -7,6 +7,7 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\ORM\TableRegistry;
+use Exception;
 use Override;
 
 /**
@@ -120,11 +121,11 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 $stats['running'],
                 $stats['failed'],
                 $stats['completed'],
-                $stats['overdue']
+                $stats['overdue'],
             ));
 
             return static::CODE_SUCCESS;
-        } catch (\Exception $exception) {
+        } catch (Exception $exception) {
             $io->error(sprintf('Error listing tasks: %s', $exception->getMessage()));
 
             return static::CODE_ERROR;

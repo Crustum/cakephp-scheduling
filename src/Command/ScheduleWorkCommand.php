@@ -7,9 +7,12 @@ use Cake\Chronos\Chronos;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Schedule;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
+use Exception;
 use SignalHandler\Command\Trait\SignalHandlerTrait;
+use Throwable;
 
 /**
  * Schedule Work Command
@@ -103,16 +106,16 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             if ($verbose) {
                 $io->info('Synced monitored tasks');
             }
-        } catch (\Exception $exception) {
+        } catch (Exception $exception) {
             $io->warning(sprintf('Failed to sync monitored tasks: %s', $exception->getMessage()));
         }
 
-        $lastExecutionStartedAt = \Cake\Chronos\Chronos::now()->subMinutes(10);
+        $lastExecutionStartedAt = Chronos::now()->subMinutes(10);
 
         while ($this->isRunning) {
             usleep(100_000);
 
-            $now = \Cake\Chronos\Chronos::now();
+            $now = Chronos::now();
 
             $currentMinute = $now->format('Y-m-d H:i');
             $lastMinute = $lastExecutionStartedAt->format('Y-m-d H:i');
@@ -126,7 +129,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
 
                 try {
                     $this->runScheduler($io, $verbose);
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     $io->error(sprintf('Scheduler run failed: %s', $e->getMessage()));
 
                     if ($verbose) {
@@ -243,14 +246,14 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             (int)$startedAt->hour,
             (int)$startedAt->minute,
             59,
-            999999
+            999999,
         );
 
         if ($verbose) {
             $io->info(sprintf(
                 'Running %d repeatable event(s) until %s...',
                 count($events),
-                $endOfMinute->format('H:i:s')
+                $endOfMinute->format('H:i:s'),
             ));
             foreach ($events as $event) {
                 $io->info(sprintf('  - %s (repeat every %ds)', $event->getSummaryForDisplay(), $event->repeatSeconds));
@@ -329,7 +332,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
      * @param bool $verbose Whether to show verbose output
      * @return void
      */
-    protected function runEvent($event, ConsoleIo $io, bool $verbose): void
+    protected function runEvent(Event $event, ConsoleIo $io, bool $verbose): void
     {
         $summary = $event->getSummaryForDisplay();
 
@@ -346,7 +349,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             if ($verbose) {
                 $io->success(sprintf('Successfully ran scheduled command: %s (%sms)', $summary, $runtime));
             }
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             $io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $throwable->getMessage()));
         }
     }

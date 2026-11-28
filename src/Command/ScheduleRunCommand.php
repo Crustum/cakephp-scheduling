@@ -7,6 +7,7 @@ use Cake\Chronos\Chronos;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Event\ScheduledTaskFailed;
 use Crustum\Scheduling\Event\ScheduledTaskFinished;
 use Crustum\Scheduling\Event\ScheduledTaskSkipped;
@@ -14,6 +15,8 @@ use Crustum\Scheduling\Event\ScheduledTaskStarting;
 use Crustum\Scheduling\Schedule;
 use Crustum\Scheduling\ScheduledTaskSkipReasonEnum;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
+use Exception;
+use Throwable;
 
 /**
  * Schedule Run Command
@@ -75,7 +78,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         try {
             $service = new ScheduleMonitorService($schedule);
             $service->syncMonitoredTasks();
-        } catch (\Exception) {
+        } catch (Exception) {
         }
 
         $paused = Schedule::isPaused();
@@ -133,7 +136,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
      * @param bool $verbose Whether to show verbose output
      * @return bool True if successful, false if failed
      */
-    protected function runEvent($event, ConsoleIo $io, bool $verbose): bool
+    protected function runEvent(Event $event, ConsoleIo $io, bool $verbose): bool
     {
         $summary = $event->getSummaryForDisplay();
 
@@ -159,12 +162,12 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             }
 
             return true;
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             $this->dispatchSchedulerEvent(new ScheduledTaskFailed(
                 $this,
                 $event,
                 $throwable,
-                round((microtime(true) - $startedAt) * 1000.0, 2)
+                round((microtime(true) - $startedAt) * 1000.0, 2),
             ));
 
             $io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $throwable->getMessage()));
@@ -188,14 +191,14 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             (int)$startedAt->hour,
             (int)$startedAt->minute,
             59,
-            999999
+            999999,
         );
 
         if ($verbose) {
             $io->info(sprintf(
                 'Running %d repeatable event(s) until %s...',
                 count($events),
-                $endOfMinute->format('H:i:s')
+                $endOfMinute->format('H:i:s'),
             ));
             foreach ($events as $event) {
                 $io->info(sprintf('  - %s (repeat every %ds)', $event->getSummaryForDisplay(), $event->repeatSeconds));

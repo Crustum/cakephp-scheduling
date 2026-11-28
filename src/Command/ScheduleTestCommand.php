@@ -7,6 +7,7 @@ use Cake\Chronos\Chronos;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Throwable;
 
 /**
  * Schedule Test Command
@@ -126,7 +127,7 @@ class ScheduleTestCommand extends BaseSchedulerCommand
             $io->success(sprintf('Command executed successfully in %sms.', $runtime));
 
             return static::CODE_SUCCESS;
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             $io->error(sprintf('Command failed: %s', $throwable->getMessage()));
 
             if ($verbose) {

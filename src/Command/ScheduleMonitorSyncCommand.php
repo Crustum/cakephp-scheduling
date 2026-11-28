@@ -7,6 +7,7 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
+use Exception;
 use Override;
 
 /**
@@ -78,12 +79,12 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
                     $result['synced'],
                     $result['created'],
                     $result['updated'],
-                    $result['removed']
+                    $result['removed'],
                 ));
             }
 
             return static::CODE_SUCCESS;
-        } catch (\Exception $exception) {
+        } catch (Exception $exception) {
             $io->error(sprintf('Error syncing schedule: %s', $exception->getMessage()));
 
             return static::CODE_ERROR;

@@ -6,11 +6,14 @@ namespace Crustum\Scheduling\Test\TestCase;
 use Cake\Chronos\Chronos;
 use Cake\Event\EventManager;
 use Cake\TestSuite\TestCase;
+use Crustum\Scheduling\CacheEventMutex;
+use Crustum\Scheduling\CallbackEvent;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Event\ScheduledTaskFailed;
 use Crustum\Scheduling\Event\ScheduledTaskFinished;
 use Crustum\Scheduling\Schedule;
+use RuntimeException;
 
 class ScheduleTest extends TestCase
 {
@@ -83,7 +86,7 @@ class ScheduleTest extends TestCase
         $event = $schedule->call($callback);
 
         $this->assertInstanceOf(Event::class, $event);
-        $this->assertInstanceOf(\Crustum\Scheduling\CallbackEvent::class, $event);
+        $this->assertInstanceOf(CallbackEvent::class, $event);
     }
 
     public function testScheduleGroupAppliesBaseAttributesAndAllowsOverrides(): void
@@ -105,7 +108,7 @@ class ScheduleTest extends TestCase
 
     public function testUseCacheAcceptsStringStore(): void
     {
-        $mutex = new \Crustum\Scheduling\CacheEventMutex();
+        $mutex = new CacheEventMutex();
         $schedule = new Schedule(null, $mutex);
         $schedule->useCache('custom_store');
 
@@ -114,7 +117,7 @@ class ScheduleTest extends TestCase
 
     public function testUseCacheAcceptsBackedEnumStore(): void
     {
-        $mutex = new \Crustum\Scheduling\CacheEventMutex();
+        $mutex = new CacheEventMutex();
         $schedule = new Schedule(null, $mutex);
         $schedule->useCache(TestCacheStore::Custom);
 
@@ -213,10 +216,10 @@ class ScheduleTest extends TestCase
         });
 
         $command = $this->createStub(BaseSchedulerCommand::class);
-        EventManager::instance()->dispatch(new ScheduledTaskFailed($command, $task, new \RuntimeException('nope')));
+        EventManager::instance()->dispatch(new ScheduledTaskFailed($command, $task, new RuntimeException('nope')));
         $this->assertSame(0, $called);
 
-        EventManager::instance()->dispatch(new ScheduledTaskFailed($command, $task, new \RuntimeException('nope'), 10.0));
+        EventManager::instance()->dispatch(new ScheduledTaskFailed($command, $task, new RuntimeException('nope'), 10.0));
         $this->assertSame(1, $called);
 
         EventManager::instance()->off('Scheduling.ScheduledTaskFinished');

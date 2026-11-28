@@ -183,7 +183,7 @@ class ScheduleListCommand extends BaseSchedulerCommand
         ConsoleIo $io,
         bool $verbose,
         string $expression,
-        DateTimeZone $displayTimezone
+        DateTimeZone $displayTimezone,
     ): void {
         $summary = $event->getSummaryForDisplay();
         $repeatExpression = $this->getRepeatExpression($event);

@@ -7,6 +7,7 @@ use Cake\Cache\Cache;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Throwable;
 
 /**
  * Schedule Clear Cache Command
@@ -75,7 +76,7 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
             $io->success('Scheduler mutex cache cleared successfully.');
 
             return static::CODE_SUCCESS;
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             $io->error(sprintf('Failed to clear cache: %s', $throwable->getMessage()));
 
             return static::CODE_ERROR;

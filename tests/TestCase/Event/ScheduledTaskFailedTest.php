@@ -8,6 +8,7 @@ use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Event\ScheduledTaskFailed;
+use Exception;
 
 class ScheduledTaskFailedTest extends TestCase
 {
@@ -22,7 +23,7 @@ class ScheduledTaskFailedTest extends TestCase
     {
         $command = $this->createStub(BaseSchedulerCommand::class);
         $event = $this->createEvent('php -v');
-        $exception = new \Exception('Command failed');
+        $exception = new Exception('Command failed');
 
         $scheduledEvent = new ScheduledTaskFailed($command, $event, $exception);
 
@@ -37,7 +38,7 @@ class ScheduledTaskFailedTest extends TestCase
     {
         $command = $this->createStub(BaseSchedulerCommand::class);
         $event = $this->createEvent('php -v');
-        $exception = new \Exception('Command failed');
+        $exception = new Exception('Command failed');
 
         $scheduledEvent = new ScheduledTaskFailed($command, $event, $exception, 12.5);
 
@@ -49,7 +50,7 @@ class ScheduledTaskFailedTest extends TestCase
     {
         $command = $this->createStub(BaseSchedulerCommand::class);
         $event = $this->createEvent('php -v');
-        $exception = new \Exception('Command failed');
+        $exception = new Exception('Command failed');
 
         $scheduledEvent = new ScheduledTaskFailed($command, $event, $exception);
 
