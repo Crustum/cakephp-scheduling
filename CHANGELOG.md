@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0]
+
+### Added
+- Ping hooks on scheduled events: `pingBefore()` / `thenPing()` / `pingOnSuccess()` / `pingOnFailure()` and their `*If` variants ping a monitoring URL (HTTP GET, 30 second timeout, failures logged instead of propagated) at the matching lifecycle point; hooks also replay through schedule groups via pending attributes
+- Plugin bootstrap now loads `Scheduling` configuration from the application `config/scheduling.php` when present, otherwise the shipped defaults (replacing the removed `config/bootstrap.php`), and registers File defaults when missing: cache `scheduler` for pause/interrupt control flags and lock `scheduler_mutex` for event mutexes
+- `defaultName()` on all scheduler commands; the plugin registers commands by their default names
+
+### Changed
+- Event and scheduling mutexes now use Cake Lock (`Cake\Lock\Lock`) instead of cache entries with manually computed TTLs; the mutex store names a Lock configuration (`scheduler_mutex` by default, auto-registered as File) instead of a cache store — define a shared Redis/Memcached lock configuration for multi-server deployments
+- `schedule clear` now force-releases scheduler mutex locks (its `--store` option names a lock configuration, default `scheduler_mutex`) instead of clearing a cache store; `--pattern` filters events by mutex name
+- The pause/interrupt control flags default to the `scheduler` cache configuration (previously `scheduler_mutex`); applications that defined a cache configuration named `scheduler_mutex` can keep using it via the `Scheduling.mutex_store` setting
+
 ## [1.4.0]
 
 ### Added
