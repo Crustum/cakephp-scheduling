@@ -372,7 +372,7 @@ class Schedule
      */
     public static function controlCacheStore(): string
     {
-        return (string)(Configure::read('Scheduling.mutex_store') ?? 'scheduler_mutex');
+        return (string)(Configure::read('Scheduling.mutex_store') ?? 'scheduler');
     }
 
     /**

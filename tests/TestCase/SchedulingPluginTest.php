@@ -36,7 +36,7 @@ class SchedulingPluginTest extends TestCase
         parent::setUp();
 
         $this->schedulingConfig = Configure::read('Scheduling');
-        $this->cacheConfig = Cache::getConfig('scheduler_mutex');
+        $this->cacheConfig = Cache::getConfig('scheduler');
         $this->lockConfig = Lock::getConfig('scheduler_mutex');
     }
 
@@ -48,9 +48,9 @@ class SchedulingPluginTest extends TestCase
             Configure::write('Scheduling', $this->schedulingConfig);
         }
 
-        Cache::drop('scheduler_mutex');
+        Cache::drop('scheduler');
         if ($this->cacheConfig !== null) {
-            Cache::setConfig('scheduler_mutex', $this->cacheConfig);
+            Cache::setConfig('scheduler', $this->cacheConfig);
         }
 
         Lock::drop('scheduler_mutex');
@@ -64,15 +64,15 @@ class SchedulingPluginTest extends TestCase
     public function testBootstrapLoadsPluginConfigAndRegistersDefaultFileStores(): void
     {
         Configure::delete('Scheduling');
-        Cache::drop('scheduler_mutex');
+        Cache::drop('scheduler');
         Lock::drop('scheduler_mutex');
 
         $app = $this->createStub(PluginApplicationInterface::class);
         (new SchedulingPlugin())->bootstrap($app);
 
         $this->assertSame('Y-m-d H:i:s', Configure::read('Scheduling.date_format'));
-        $this->assertNotNull(Cache::getConfig('scheduler_mutex'));
-        $this->assertSame('File', Cache::getConfig('scheduler_mutex')['className']);
+        $this->assertNotNull(Cache::getConfig('scheduler'));
+        $this->assertSame('File', Cache::getConfig('scheduler')['className']);
         $this->assertNotNull(Lock::getConfig('scheduler_mutex'));
         $this->assertSame(FileLockEngine::class, Lock::getConfig('scheduler_mutex')['className']);
     }

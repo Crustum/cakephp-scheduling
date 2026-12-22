@@ -53,10 +53,10 @@ class SchedulingPlugin extends BasePlugin
             }
         }
 
-        if (Cache::getConfig('scheduler_mutex') === null) {
-            Cache::setConfig('scheduler_mutex', [
+        if (Cache::getConfig('scheduler') === null) {
+            Cache::setConfig('scheduler', [
                 'className' => 'File',
-                'path' => TMP . 'scheduler_mutex_cache' . DS,
+                'path' => CACHE . 'scheduler' . DS,
                 'prefix' => 'scheduler_',
                 'serialize' => true,
             ]);
@@ -65,7 +65,7 @@ class SchedulingPlugin extends BasePlugin
         if (Lock::getConfig('scheduler_mutex') === null) {
             Lock::setConfig('scheduler_mutex', [
                 'className' => FileLockEngine::class,
-                'path' => TMP . 'scheduler_mutex_locks' . DS,
+                'path' => CACHE . 'scheduler_mutex_locks' . DS,
                 'prefix' => 'scheduler_',
             ]);
         }
