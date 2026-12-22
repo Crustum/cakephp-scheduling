@@ -31,6 +31,14 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
     protected bool $isRunning = false;
 
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule work';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

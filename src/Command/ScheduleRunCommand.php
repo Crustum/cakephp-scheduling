@@ -26,6 +26,14 @@ use Throwable;
 class ScheduleRunCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule run';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

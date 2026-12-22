@@ -3,12 +3,16 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use Cake\Cache\Cache;
 use Cake\Console\CommandCollection;
 use Cake\Console\CommandFactoryInterface;
 use Cake\Core\BasePlugin;
+use Cake\Core\Configure;
 use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
 use Cake\Event\EventManager;
+use Cake\Lock\Engine\FileLockEngine;
+use Cake\Lock\Lock;
 use Crustum\Scheduling\Command\ScheduleClearCacheCommand;
 use Crustum\Scheduling\Command\ScheduleFinishCommand;
 use Crustum\Scheduling\Command\ScheduleInterruptCommand;
@@ -41,6 +45,31 @@ class SchedulingPlugin extends BasePlugin
     {
         parent::bootstrap($app);
 
+        if (!Configure::check('Scheduling')) {
+            if (file_exists(CONFIG . 'scheduling.php')) {
+                Configure::load('scheduling', 'default');
+            } elseif (file_exists($this->getConfigPath() . 'scheduling.php')) {
+                Configure::load('Crustum/Scheduling.scheduling', 'default', false);
+            }
+        }
+
+        if (Cache::getConfig('scheduler_mutex') === null) {
+            Cache::setConfig('scheduler_mutex', [
+                'className' => 'File',
+                'path' => TMP . 'scheduler_mutex_cache' . DS,
+                'prefix' => 'scheduler_',
+                'serialize' => true,
+            ]);
+        }
+
+        if (Lock::getConfig('scheduler_mutex') === null) {
+            Lock::setConfig('scheduler_mutex', [
+                'className' => FileLockEngine::class,
+                'path' => TMP . 'scheduler_mutex_locks' . DS,
+                'prefix' => 'scheduler_',
+            ]);
+        }
+
         EventManager::instance()->on(new ScheduleMonitorListener());
     }
 
@@ -54,19 +83,19 @@ class SchedulingPlugin extends BasePlugin
     {
         $commands = parent::console($commands);
 
-        $commands->add('schedule run', ScheduleRunCommand::class);
-        $commands->add('schedule work', ScheduleWorkCommand::class);
-        $commands->add('schedule clear', ScheduleClearCacheCommand::class);
-        $commands->add('schedule finish', ScheduleFinishCommand::class);
-        $commands->add('schedule test', ScheduleTestCommand::class);
-        $commands->add('schedule list', ScheduleListCommand::class);
-        $commands->add('schedule pause', SchedulePauseCommand::class);
-        $commands->add('schedule resume', ScheduleResumeCommand::class);
-        $commands->add('schedule interrupt', ScheduleInterruptCommand::class);
+        $commands->add(ScheduleRunCommand::defaultName(), ScheduleRunCommand::class);
+        $commands->add(ScheduleWorkCommand::defaultName(), ScheduleWorkCommand::class);
+        $commands->add(ScheduleClearCacheCommand::defaultName(), ScheduleClearCacheCommand::class);
+        $commands->add(ScheduleFinishCommand::defaultName(), ScheduleFinishCommand::class);
+        $commands->add(ScheduleTestCommand::defaultName(), ScheduleTestCommand::class);
+        $commands->add(ScheduleListCommand::defaultName(), ScheduleListCommand::class);
+        $commands->add(SchedulePauseCommand::defaultName(), SchedulePauseCommand::class);
+        $commands->add(ScheduleResumeCommand::defaultName(), ScheduleResumeCommand::class);
+        $commands->add(ScheduleInterruptCommand::defaultName(), ScheduleInterruptCommand::class);
 
-        $commands->add('schedule monitor sync', ScheduleMonitorSyncCommand::class);
-        $commands->add('schedule monitor list', ScheduleMonitorListCommand::class);
-        $commands->add('schedule monitor prune', ScheduleMonitorPruneCommand::class);
+        $commands->add(ScheduleMonitorSyncCommand::defaultName(), ScheduleMonitorSyncCommand::class);
+        $commands->add(ScheduleMonitorListCommand::defaultName(), ScheduleMonitorListCommand::class);
+        $commands->add(ScheduleMonitorPruneCommand::defaultName(), ScheduleMonitorPruneCommand::class);
 
         return $commands;
     }

@@ -17,6 +17,14 @@ use Throwable;
 class ScheduleClearCacheCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule clear';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

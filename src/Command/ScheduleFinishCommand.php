@@ -16,6 +16,14 @@ use Crustum\Scheduling\Event\ScheduledBackgroundTaskFinished;
 class ScheduleFinishCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule finish';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

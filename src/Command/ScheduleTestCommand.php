@@ -17,6 +17,14 @@ use Throwable;
 class ScheduleTestCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule test';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

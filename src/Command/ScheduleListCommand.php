@@ -21,6 +21,14 @@ use DateTimeZone;
 class ScheduleListCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule list';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

@@ -16,6 +16,14 @@ use Crustum\Scheduling\Schedule;
 class ScheduleInterruptCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule interrupt';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

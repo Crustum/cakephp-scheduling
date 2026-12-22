@@ -20,6 +20,14 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
     /**
      * @inheritDoc
      */
+    public static function defaultName(): string
+    {
+        return 'schedule monitor list';
+    }
+
+    /**
+     * @inheritDoc
+     */
     #[Override]
     public static function getDescription(): string
     {
