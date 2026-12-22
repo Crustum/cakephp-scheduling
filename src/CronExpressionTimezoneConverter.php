@@ -99,7 +99,8 @@ class CronExpressionTimezoneConverter
         );
 
         if (
-            $nextAt instanceof DateTimeImmutable && $totalOffsetMinutes !== intdiv(
+            $nextAt instanceof DateTimeImmutable
+            && $totalOffsetMinutes !== intdiv(
                 $displayTimezone->getOffset($nextAt) - $eventTimezone->getOffset($nextAt),
                 60,
             )
@@ -423,7 +424,7 @@ class CronExpressionTimezoneConverter
 
         foreach ($values as $value) {
             $carry = (int)floor(($value + $offset - $min) / $mod);
-            $groups[$carry][] = $value + $offset - $carry * $mod;
+            $groups[$carry][] = $value + $offset - ($carry * $mod);
         }
 
         foreach ($groups as &$group) {
@@ -447,7 +448,7 @@ class CronExpressionTimezoneConverter
     protected static function shiftWrapped(array $values, int $offset, int $mod, int $min = 0): array
     {
         $shifted = array_values(array_unique(array_map(
-            static fn(int $value): int => (($value + $offset - $min) % $mod + $mod) % $mod + $min,
+            static fn(int $value): int => (((($value + $offset - $min) % $mod) + $mod) % $mod) + $min,
             $values,
         )));
         sort($shifted);

@@ -39,8 +39,7 @@ class ScheduleListCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addOption('timezone', [
                 'help' => 'The timezone that times and expressions should be displayed in',
                 'default' => null,

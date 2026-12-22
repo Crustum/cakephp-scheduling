@@ -35,8 +35,7 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addOption('store', [
                 'short' => 's',
                 'help' => 'The cache store to clear (default: default)',

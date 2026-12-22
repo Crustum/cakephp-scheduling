@@ -3,98 +3,110 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
-public const EVENT_TYPE_CAKE_COMMAND = 'cake_command';
-
-public const EVENT_TYPE_EXEC = 'exec';
-
-public const EVENT_TYPE_UNKNOWN = 'unknown-event';
-
 /**
- * Maximum length for monitored task names (matches DB column / validation).
- */
-public const MAX_NAME_LENGTH = 255;
-
-/**
- * Generate a name from command string.
+ * Scheduling Monitor
  *
- * @param string $command The command string
- * @return string
+ * Static utility class for scheduling monitoring functionality.
  */
-public static function generateNameFromCommand(string $command): string
+class SchedulingMonitor
 {
-    $remainder = CommandBuilder::stripCakeCommandPrefix($command);
-    if ($remainder !== null) {
-        return 'cake-' . str_replace(' ', '-', $remainder);
-    }
+    /**
+     * Event type constants
+     */
+    public const EVENT_TYPE_CALLBACK = 'callback';
 
-    $parts = explode(' ', $command);
-    $baseName = basename($parts[0]);
+    public const EVENT_TYPE_CAKE_COMMAND = 'cake_command';
 
-    return 'exec-' . $baseName;
-}
+    public const EVENT_TYPE_EXEC = 'exec';
 
-/**
- * Get the event type based on event and command.
- *
- * @param mixed $event The schedule event
- * @param string|null $command The command string
- * @return string
- */
-public static function getEventType(mixed $event, ?string $command): string
-{
-    if ($event instanceof CallbackEvent) {
-        return self::EVENT_TYPE_CALLBACK;
-    }
+    public const EVENT_TYPE_UNKNOWN = 'unknown-event';
 
-    if (!empty($command) && CommandBuilder::isCakeCommand($command)) {
-        return self::EVENT_TYPE_CAKE_COMMAND;
-    }
+    /**
+     * Maximum length for monitored task names (matches DB column / validation).
+     */
+    public const MAX_NAME_LENGTH = 255;
 
-    return self::EVENT_TYPE_EXEC;
-}
-
-/**
- * Generate a name for the event.
- *
- * Names are truncated to fit the monitored_scheduled_tasks.name column.
- *
- * @param \Crustum\Scheduling\Event $event The schedule event
- * @param string|null $command The command string
- * @return string
- */
-public static function generateEventName(Event $event, ?string $command): string
-{
-    if (!empty($event->getMonitorName())) {
-        return self::limitMonitorName($event->getMonitorName());
-    }
-
-    if (!empty($event->getDescription())) {
-        return self::limitMonitorName($event->getDescription());
-    }
-
-    if (empty($command)) {
-        if ($event instanceof CallbackEvent) {
-            return self::limitMonitorName(self::EVENT_TYPE_CALLBACK . '-' . uniqid());
+    /**
+     * Generate a name from command string.
+     *
+     * @param string $command The command string
+     * @return string
+     */
+    public static function generateNameFromCommand(string $command): string
+    {
+        $remainder = CommandBuilder::stripCakeCommandPrefix($command);
+        if ($remainder !== null) {
+            return 'cake-' . str_replace(' ', '-', $remainder);
         }
 
-        return self::EVENT_TYPE_UNKNOWN;
+        $parts = explode(' ', $command);
+        $baseName = basename($parts[0]);
+
+        return 'exec-' . $baseName;
     }
 
-    return self::limitMonitorName(self::generateNameFromCommand($command));
-}
+    /**
+     * Get the event type based on event and command.
+     *
+     * @param mixed $event The schedule event
+     * @param string|null $command The command string
+     * @return string
+     */
+    public static function getEventType(mixed $event, ?string $command): string
+    {
+        if ($event instanceof CallbackEvent) {
+            return self::EVENT_TYPE_CALLBACK;
+        }
 
-/**
- * Truncate a monitor name to the database column width without ellipsis.
- *
- * @param string $name The monitor name
- * @return string
- */
-public static function limitMonitorName(string $name): string
-{
-    if (mb_strlen($name) <= self::MAX_NAME_LENGTH) {
-        return $name;
+        if (!empty($command) && CommandBuilder::isCakeCommand($command)) {
+            return self::EVENT_TYPE_CAKE_COMMAND;
+        }
+
+        return self::EVENT_TYPE_EXEC;
     }
 
-    return mb_substr($name, 0, self::MAX_NAME_LENGTH);
-}
+    /**
+     * Generate a name for the event.
+     *
+     * Names are truncated to fit the monitored_scheduled_tasks.name column.
+     *
+     * @param \Crustum\Scheduling\Event $event The schedule event
+     * @param string|null $command The command string
+     * @return string
+     */
+    public static function generateEventName(mixed $event, ?string $command): string
+    {
+        if (!empty($event->getMonitorName())) {
+            return self::limitMonitorName($event->getMonitorName());
+        }
+
+        if (!empty($event->getDescription())) {
+            return self::limitMonitorName($event->getDescription());
+        }
+
+        if (empty($command)) {
+            if ($event instanceof CallbackEvent) {
+                return self::limitMonitorName(self::EVENT_TYPE_CALLBACK . '-' . uniqid());
+            }
+
+            return self::EVENT_TYPE_UNKNOWN;
+        }
+
+        return self::limitMonitorName(self::generateNameFromCommand($command));
+    }
+
+    /**
+     * Truncate a monitor name to the database column width without ellipsis.
+     *
+     * @param string $name The monitor name
+     * @return string
+     */
+    public static function limitMonitorName(string $name): string
+    {
+        if (mb_strlen($name) <= self::MAX_NAME_LENGTH) {
+            return $name;
+        }
+
+        return mb_substr($name, 0, self::MAX_NAME_LENGTH);
+    }
 }

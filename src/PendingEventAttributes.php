@@ -24,6 +24,14 @@ class PendingEventAttributes
         'then',
         'onSuccess',
         'onFailure',
+        'pingBefore',
+        'pingBeforeIf',
+        'thenPing',
+        'thenPingIf',
+        'pingOnSuccess',
+        'pingOnSuccessIf',
+        'pingOnFailure',
+        'pingOnFailureIf',
     ];
 
     /**

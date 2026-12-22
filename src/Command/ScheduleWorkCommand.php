@@ -49,8 +49,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addOption('interval', [
                 'short' => 'i',
                 'help' => 'The interval in seconds between scheduler runs (default: 60)',
@@ -205,7 +204,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
 
             if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
                 if ($verbose) {
-                    $io->info(sprintf('Skipping [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
+                    $io->info(sprintf(
+                        'Skipping [%s] because the command already ran on another server.',
+                        $event->getSummaryForDisplay(),
+                    ));
                 }
 
                 continue;
@@ -214,10 +216,14 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             $this->runEvent($event, $io, $verbose);
         }
 
-        $repeatableEvents = array_filter($dueEvents, fn($event) => $event->isRepeatable());
+        $repeatableEvents = array_filter($dueEvents, static fn($event) => $event->isRepeatable());
 
         if ($verbose) {
-            $io->info(sprintf('Found %d repeatable events out of %d total events', count($repeatableEvents), count($dueEvents)));
+            $io->info(sprintf(
+                'Found %d repeatable events out of %d total events',
+                count($repeatableEvents),
+                count($dueEvents),
+            ));
         }
 
         if ($repeatableEvents !== []) {
@@ -246,7 +252,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             (int)$startedAt->hour,
             (int)$startedAt->minute,
             59,
-            999999,
+            999_999,
         );
 
         if ($verbose) {
@@ -283,7 +289,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                 if ($event->shouldSkipDueToOverlapping()) {
                     $event->skippedBecauseOverlapping = true;
                     if ($verbose) {
-                        $io->info(sprintf('Skipping repeatable [%s] - overlapping execution.', $event->getSummaryForDisplay()));
+                        $io->info(sprintf(
+                            'Skipping repeatable [%s] - overlapping execution.',
+                            $event->getSummaryForDisplay(),
+                        ));
                     }
 
                     continue;
@@ -291,7 +300,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
 
                 if (!$event->filtersPass()) {
                     if ($verbose) {
-                        $io->info(sprintf('Skipping repeatable [%s] - other filters did not pass.', $event->getSummaryForDisplay()));
+                        $io->info(sprintf(
+                            'Skipping repeatable [%s] - other filters did not pass.',
+                            $event->getSummaryForDisplay(),
+                        ));
                     }
 
                     continue;
@@ -301,7 +313,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                     $schedule = $this->getSchedule();
                     if (!$schedule->serverShouldRun($event, Chronos::now())) {
                         if ($verbose) {
-                            $io->info(sprintf('Skipping repeatable [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
+                            $io->info(sprintf(
+                                'Skipping repeatable [%s] because the command already ran on another server.',
+                                $event->getSummaryForDisplay(),
+                            ));
                         }
 
                         continue;

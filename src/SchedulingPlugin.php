@@ -82,58 +82,47 @@ class SchedulingPlugin extends BasePlugin
     {
         $container->addShared(Schedule::class);
 
-        $container
-            ->add(ScheduleListCommand::class)
+        $container->add(ScheduleListCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleRunCommand::class)
+        $container->add(ScheduleRunCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleWorkCommand::class)
+        $container->add(ScheduleWorkCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleTestCommand::class)
+        $container->add(ScheduleTestCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleClearCacheCommand::class)
+        $container->add(ScheduleClearCacheCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleFinishCommand::class)
+        $container->add(ScheduleFinishCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(SchedulePauseCommand::class)
+        $container->add(SchedulePauseCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleResumeCommand::class)
+        $container->add(ScheduleResumeCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleInterruptCommand::class)
+        $container->add(ScheduleInterruptCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleMonitorSyncCommand::class)
+        $container->add(ScheduleMonitorSyncCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
 
-        $container
-            ->add(ScheduleMonitorListCommand::class)
+        $container->add(ScheduleMonitorListCommand::class)
             ->addArgument(Schedule::class)
             ->addArgument(CommandFactoryInterface::class);
     }

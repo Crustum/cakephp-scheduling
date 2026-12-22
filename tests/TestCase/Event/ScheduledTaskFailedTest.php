@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Test\TestCase\Event;
 
+use Cake\Event\Event as CakeEvent;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
@@ -55,7 +56,7 @@ class ScheduledTaskFailedTest extends TestCase
         $scheduledEvent = new ScheduledTaskFailed($command, $event, $exception);
 
         // Test that event can be dispatched (no exception thrown)
-        $this->assertInstanceOf(\Cake\Event\Event::class, $scheduledEvent);
+        $this->assertInstanceOf(CakeEvent::class, $scheduledEvent);
         $this->assertSame('Scheduling.ScheduledTaskFailed', $scheduledEvent->getName());
     }
 }

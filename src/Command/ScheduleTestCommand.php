@@ -35,8 +35,7 @@ class ScheduleTestCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addArgument('index', [
                 'help' => 'The index number of the command to run (from schedule list)',
                 'required' => true,

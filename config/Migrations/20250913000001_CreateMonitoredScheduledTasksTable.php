@@ -17,7 +17,7 @@ class CreateMonitoredScheduledTasksTable extends BaseMigration
     {
         $table = $this->table('monitored_scheduled_tasks', [
             'id' => false,
-            'primary_key' => ['id']
+            'primary_key' => ['id'],
         ]);
 
         $table->addColumn('id', 'biginteger', [
