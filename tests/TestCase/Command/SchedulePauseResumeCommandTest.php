@@ -91,7 +91,7 @@ class SchedulePauseResumeCommandTest extends TestCase
         );
 
         $this->assertFalse(Schedule::shouldInterrupt());
-        $this->assertFalse(new Schedule()->hasBeenInterruptedSince(Chronos::now()));
+        $this->assertFalse((new Schedule())->hasBeenInterruptedSince(Chronos::now()));
     }
 
     public function testWithoutInterruptionPollingDisablesChecks(): void
@@ -102,6 +102,19 @@ class SchedulePauseResumeCommandTest extends TestCase
 
         $this->assertFalse(Schedule::isPaused());
         $this->assertFalse(Schedule::shouldInterrupt());
+    }
+
+    public function testInterruptErrorsWhenDisabled(): void
+    {
+        Schedule::$interruptible = false;
+
+        $this->exec('schedule interrupt');
+
+        $this->assertExitError();
+        $this->assertErrorContains('Schedule interrupting is currently disabled.');
+        $this->assertNull(
+            Cache::read(Schedule::INTERRUPT_CACHE_KEY, Schedule::controlCacheStore()),
+        );
     }
 
     public function testPausedRunSkipsEventsUnlessEvenWhenPaused(): void

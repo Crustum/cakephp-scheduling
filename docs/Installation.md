@@ -36,7 +36,8 @@ This will:
 
 - Copy monitoring migrations into the application's `config/Migrations` directory
 - Create `config/scheduling.php` (copy-safe; will not overwrite an existing file)
-- Append loading of `config/scheduling.php` to `config/bootstrap.php` when the file exists
+
+No bootstrap changes are required for configuration loading: when no `Scheduling` configuration is loaded yet, the plugin bootstrap loads your application's `config/scheduling.php` if it exists, otherwise the shipped defaults. It also registers the default File-backed `scheduler` cache (pause/interrupt control flags) and `scheduler_mutex` lock (event mutexes) configurations when they are missing; override them with shared engines for multi-server deployments.
 
 You can then run migrations for monitoring features:
 
@@ -92,10 +93,11 @@ No manual configuration is required for basic scheduling functionality.
 
 The plugin supports optional configuration for advanced use cases:
 
-* Cache configuration for task overlap prevention
+* Lock configuration for task overlap prevention and single-server execution (`scheduler_mutex`, File by default)
+* Cache configuration for pause/interrupt control flags (`scheduler` by default, overridable via `Scheduling.mutex_store`)
 * Timezone settings for scheduled tasks
 * Event listener registration for custom monitoring
-* Mutex implementations for single-server execution
+* Custom mutex implementations via the `EventMutexInterface` and `SchedulingMutexInterface` contracts
 
 For detailed configuration options, see the Integration documentation.
 
@@ -117,7 +119,7 @@ You should see the following scheduling commands available:
 * `schedule interrupt` - Interrupt the current schedule run (sub-minute loop)
 * `schedule test` - Test scheduled task execution
 * `schedule finish` - Finish a scheduled task execution
-* `schedule clear` - Clear scheduling cache
+* `schedule clear` - Clear scheduler mutex locks
 * `schedule monitor list` - List all scheduled tasks
 * `schedule monitor prune` - Prune scheduled tasks
 * `schedule monitor sync` - Sync scheduled tasks

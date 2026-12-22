@@ -18,6 +18,14 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
     /**
      * @inheritDoc
      */
+    public static function defaultName(): string
+    {
+        return 'schedule monitor list';
+    }
+
+    /**
+     * @inheritDoc
+     */
     #[Override]
     public static function getDescription(): string
     {
@@ -32,11 +40,10 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
      */
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
-        $parser
-            ->addOption('status', [
-                'help' => 'Filter by status (running, failed, completed, overdue)',
-                'choices' => ['running', 'failed', 'completed', 'overdue'],
-            ])
+        $parser->addOption('status', [
+            'help' => 'Filter by status (running, failed, completed, overdue)',
+            'choices' => ['running', 'failed', 'completed', 'overdue'],
+        ])
             ->addOption('type', [
                 'help' => 'Filter by task type',
             ])
@@ -64,7 +71,7 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
             /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
             $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
             $query = $MonitoredTasks->find()
-                ->contain(['MonitoredScheduledTaskLogItems' => fn($q) => $q->orderByDesc('created')->limit(1)]);
+                ->contain(['MonitoredScheduledTaskLogItems' => static fn($q) => $q->orderByDesc('created')->limit(1)]);
 
             $status = $this->args->getOption('status');
             if ($status) {

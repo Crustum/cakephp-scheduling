@@ -15,6 +15,14 @@ use Throwable;
 class ScheduleTestCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule test';
+    }
+
+    /**
      * Get the description.
      *
      * @return string
@@ -33,10 +41,9 @@ class ScheduleTestCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addArgument('index', [
-                'help' => 'The index number of the command to run (from schedule:list)',
+                'help' => 'The index number of the command to run (from schedule list)',
                 'required' => true,
             ])
             ->addOption('force', [

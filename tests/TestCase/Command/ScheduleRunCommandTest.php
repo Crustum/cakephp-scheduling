@@ -3,11 +3,15 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Test\TestCase\Command;
 
+use Cake\Chronos\Chronos;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
+use Cake\Event\EventManager;
 use Cake\TestSuite\TestCase;
+use Crustum\Scheduling\CacheSchedulingMutex;
 use Crustum\Scheduling\CommandBuilder;
 use Crustum\Scheduling\Schedule;
+use Crustum\Scheduling\ScheduledTaskSkipReasonEnum;
 use TestApp\Application;
 
 class ScheduleRunCommandTest extends TestCase
@@ -73,5 +77,96 @@ class ScheduleRunCommandTest extends TestCase
         $this->assertOutputContains(
             'Running scheduled command: ' . CommandBuilder::getCakeCommandPrefix() . 'echo "test"',
         );
+    }
+
+    public function testSkippedEventDispatchedWhenRanOnAnotherServer(): void
+    {
+        $captured = [];
+        $listener = function ($event) use (&$captured): void {
+            $captured[] = $event;
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
+
+        try {
+            $ran = false;
+            $schedule = new Schedule();
+            $task = $schedule->call(function () use (&$ran): void {
+                $ran = true;
+            })->name('solo-task')->onOneServer()->everyMinute();
+
+            (new CacheSchedulingMutex())->create($task, Chronos::now());
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule run');
+
+            $this->assertExitSuccess();
+            $this->assertFalse($ran);
+            $this->assertCount(1, $captured);
+            $this->assertSame(
+                ScheduledTaskSkipReasonEnum::RanOnAnotherServer->value,
+                $captured[0]->getData('reason'),
+            );
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+            Schedule::resume();
+        }
+    }
+
+    public function testSkippedEventDispatchedWhenConditionNotMet(): void
+    {
+        $captured = [];
+        $listener = function ($event) use (&$captured): void {
+            $captured[] = $event;
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
+
+        try {
+            $schedule = new Schedule();
+            $schedule->call(fn(): null => null)->everyMinute()->when(fn(): bool => false);
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule run');
+
+            $this->assertExitSuccess();
+            $this->assertCount(1, $captured);
+            $this->assertSame(
+                ScheduledTaskSkipReasonEnum::ConditionNotMet->value,
+                $captured[0]->getData('reason'),
+            );
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+        }
+    }
+
+    public function testSkippedEventDispatchedWhenPaused(): void
+    {
+        $captured = [];
+        $listener = function ($event) use (&$captured): void {
+            $captured[] = $event;
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
+
+        try {
+            Schedule::pause();
+
+            $schedule = new Schedule();
+            $schedule->call(fn(): null => null)->everyMinute();
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule run');
+
+            $this->assertExitSuccess();
+            $this->assertCount(1, $captured);
+            $this->assertSame(
+                ScheduledTaskSkipReasonEnum::Paused->value,
+                $captured[0]->getData('reason'),
+            );
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+            Schedule::resume();
+        }
     }
 }

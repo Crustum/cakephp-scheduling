@@ -15,6 +15,14 @@ use Crustum\Scheduling\Event\ScheduledBackgroundTaskFinished;
 class ScheduleFinishCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule finish';
+    }
+
+    /**
      * Get the description.
      *
      * @return string
@@ -33,8 +41,7 @@ class ScheduleFinishCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addArgument('mutex', [
                 'help' => 'The mutex name of the completed task',
                 'required' => true,
@@ -58,7 +65,7 @@ class ScheduleFinishCommand extends BaseSchedulerCommand
         $exitCode = (int)$this->args->getArgument('exit-code');
         $schedule = $this->getSchedule();
         $events = $schedule->events();
-        $matchingEvents = array_filter($events, fn($event): bool => $event->mutexName() === $mutexName);
+        $matchingEvents = array_filter($events, static fn($event): bool => $event->mutexName() === $mutexName);
         foreach ($matchingEvents as $event) {
             $event->finish($exitCode);
 

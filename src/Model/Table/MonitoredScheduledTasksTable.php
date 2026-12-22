@@ -65,50 +65,40 @@ class MonitoredScheduledTasksTable extends Table
      */
     public function validationDefault(Validator $validator): Validator
     {
-        $validator
-            ->integer('id')
+        $validator->integer('id')
             ->allowEmptyString('id', null, 'create');
 
-        $validator
-            ->scalar('name')
+        $validator->scalar('name')
             ->maxLength('name', 255)
             ->requirePresence('name', 'create')
             ->notEmptyString('name');
 
-        $validator
-            ->scalar('type')
+        $validator->scalar('type')
             ->maxLength('type', 50)
             ->allowEmptyString('type');
 
-        $validator
-            ->scalar('cron_expression')
+        $validator->scalar('cron_expression')
             ->maxLength('cron_expression', 255)
             ->requirePresence('cron_expression', 'create')
             ->notEmptyString('cron_expression');
 
-        $validator
-            ->scalar('timezone')
+        $validator->scalar('timezone')
             ->maxLength('timezone', 50)
             ->allowEmptyString('timezone');
 
-        $validator
-            ->integer('grace_time_in_minutes')
+        $validator->integer('grace_time_in_minutes')
             ->notEmptyString('grace_time_in_minutes');
 
-        $validator
-            ->dateTime('last_started')
+        $validator->dateTime('last_started')
             ->allowEmptyDateTime('last_started');
 
-        $validator
-            ->dateTime('last_finished')
+        $validator->dateTime('last_finished')
             ->allowEmptyDateTime('last_finished');
 
-        $validator
-            ->dateTime('last_failed')
+        $validator->dateTime('last_failed')
             ->allowEmptyDateTime('last_failed');
 
-        $validator
-            ->dateTime('last_skipped')
+        $validator->dateTime('last_skipped')
             ->allowEmptyDateTime('last_skipped');
 
         return $validator;

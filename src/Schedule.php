@@ -8,7 +8,9 @@ use BadMethodCallException;
 use Cake\Cache\Cache;
 use Cake\Chronos\Chronos;
 use Cake\Core\Configure;
+use Cake\Event\EventManager;
 use Closure;
+use DateInterval;
 use DateTimeInterface;
 use DateTimeZone;
 use RuntimeException;
@@ -129,8 +131,11 @@ class Schedule
      * @param \Crustum\Scheduling\EventMutexInterface|null $eventMutex The event mutex
      * @param \Crustum\Scheduling\SchedulingMutexInterface|null $schedulingMutex The scheduling mutex
      */
-    public function __construct(DateTimeZone|string|null $timezone = null, ?EventMutexInterface $eventMutex = null, ?SchedulingMutexInterface $schedulingMutex = null)
-    {
+    public function __construct(
+        DateTimeZone|string|null $timezone = null,
+        ?EventMutexInterface $eventMutex = null,
+        ?SchedulingMutexInterface $schedulingMutex = null,
+    ) {
         $this->timezone = $timezone;
         $this->eventMutex = $eventMutex ?? new CacheEventMutex();
         $this->schedulingMutex = $schedulingMutex ?? new CacheSchedulingMutex();
@@ -145,13 +150,13 @@ class Schedule
      */
     public function call(string|callable $callback, array $parameters = []): CallbackEvent
     {
-        $this->events[] = $event = new CallbackEvent(
+        $event = new CallbackEvent(
             $this->eventMutex,
             $callback,
             $parameters,
             $this->timezone,
         );
-
+        $this->events[] = $event;
         $this->mergePendingAttributes($event);
 
         return $event;
@@ -188,8 +193,8 @@ class Schedule
             $command .= ' ' . $this->compileParameters($parameters);
         }
 
-        $this->events[] = $event = new Event($this->eventMutex, $command, $this->timezone);
-
+        $event = new Event($this->eventMutex, $command, $this->timezone);
+        $this->events[] = $event;
         $this->mergePendingAttributes($event);
 
         return $event;
@@ -205,7 +210,9 @@ class Schedule
     public function group(Closure $events): void
     {
         if (!$this->attributes instanceof PendingEventAttributes) {
-            throw new RuntimeException('Invoke an attribute method such as Schedule::daily() before defining a schedule group.');
+            throw new RuntimeException(
+                'Invoke an attribute method such as Schedule::daily() before defining a schedule group.',
+            );
         }
 
         $this->groupStack[] = $this->attributes;
@@ -282,9 +289,9 @@ class Schedule
 
         $keyString = (string)$key;
         if (str_starts_with($keyString, '--')) {
-            $compiled = array_map(fn($item): string => "{$keyString}={$item}", $compiled);
+            $compiled = array_map(static fn($item): string => "{$keyString}={$item}", $compiled);
         } elseif (str_starts_with($keyString, '-')) {
-            $compiled = array_map(fn($item): string => "{$keyString} {$item}", $compiled);
+            $compiled = array_map(static fn($item): string => "{$keyString} {$item}", $compiled);
         }
 
         return implode(' ', $compiled);
@@ -324,7 +331,7 @@ class Schedule
      */
     public function dueEvents(): array
     {
-        return array_filter($this->events(), fn(Event $event): bool => $event->isDue());
+        return array_filter($this->events(), static fn(Event $event): bool => $event->isDue());
     }
 
     /**
@@ -365,7 +372,7 @@ class Schedule
      */
     public static function controlCacheStore(): string
     {
-        return (string)(Configure::read('Scheduling.mutex_store') ?? 'scheduler_mutex');
+        return (string)(Configure::read('Scheduling.mutex_store') ?? 'scheduler');
     }
 
     /**
@@ -434,7 +441,7 @@ class Schedule
         $interruptedAt = Cache::read(static::INTERRUPT_CACHE_KEY, static::controlCacheStore());
 
         return is_numeric($interruptedAt)
-            && (int)$interruptedAt >= self::timestampMs($since ?? Chronos::now());
+                && (int)$interruptedAt >= self::timestampMs($since ?? Chronos::now());
     }
 
     /**
@@ -462,7 +469,7 @@ class Schedule
      */
     protected static function timestampMs(DateTimeInterface $time): int
     {
-        return (int)$time->format('U') * 1000 + (int)$time->format('v');
+        return ((int)$time->format('U') * 1000) + (int)$time->format('v');
     }
 
     /**
@@ -484,6 +491,45 @@ class Schedule
     public static function alwaysOnOneServer(bool $value = true): void
     {
         static::$alwaysOnOneServer = $value;
+    }
+
+    /**
+     * Register a callback to be invoked when a scheduled task runs for longer than a given amount of time.
+     *
+     * Threshold numerics are milliseconds (Cake runtimes are recorded in milliseconds).
+     * `DateInterval` months/years are approximated (30/365 days).
+     *
+     * @param \DateTimeInterface|\DateInterval|float|int $threshold Threshold in milliseconds (numeric) or point/span to convert
+     * @param callable $handler Callback invoked with the event and runtime in milliseconds
+     * @return void
+     */
+    public function whenTaskRunsLongerThan(DateTimeInterface|DateInterval|float|int $threshold, callable $handler): void
+    {
+        if ($threshold instanceof DateTimeInterface) {
+            $thresholdMs = (float)max(0, $threshold->getTimestamp() - time()) * 1000.0;
+        } elseif ($threshold instanceof DateInterval) {
+            $thresholdMs =
+                (float)(
+                    ((($threshold->y * 365) + ($threshold->m * 30) + $threshold->d) * 86_400)
+                    + ($threshold->h * 3600)
+                    + ($threshold->i * 60)
+                    + $threshold->s
+                ) * 1000.0;
+        } else {
+            $thresholdMs = (float)$threshold;
+        }
+
+        $listener = static function ($event) use ($thresholdMs, $handler): void {
+            $runtime = $event->getData('runtime');
+            if (!is_numeric($runtime) || (float)$runtime <= $thresholdMs) {
+                return;
+            }
+
+            $handler($event->getData('event'), (float)$runtime);
+        };
+
+        EventManager::instance()->on('Scheduling.ScheduledTaskFinished', $listener);
+        EventManager::instance()->on('Scheduling.ScheduledTaskFailed', $listener);
     }
 
     /**

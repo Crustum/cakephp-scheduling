@@ -11,6 +11,7 @@ use Crustum\Scheduling\Event\ScheduledTaskFinished;
 use Crustum\Scheduling\Event\ScheduledTaskSkipped;
 use Crustum\Scheduling\Event\ScheduledTaskStarting;
 use Crustum\Scheduling\Schedule;
+use Crustum\Scheduling\ScheduledTaskSkipReasonEnum;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
 use Exception;
 use Throwable;
@@ -22,6 +23,14 @@ use Throwable;
  */
 class ScheduleRunCommand extends BaseSchedulerCommand
 {
+    /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule run';
+    }
+
     /**
      * Get the description.
      *
@@ -80,16 +89,23 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             }
 
             if ($paused && !$event->runsWhenPaused()) {
-                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event));
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::Paused));
                 continue;
             }
 
             if (!$event->filtersPass()) {
-                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event));
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                    $event,
+                    ScheduledTaskSkipReasonEnum::ConditionNotMet,
+                ));
                 continue;
             }
 
             if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                    $event,
+                    ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
+                ));
                 if ($verbose) {
                     $this->io->info(sprintf('Skipping [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
                 }
@@ -102,7 +118,8 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             }
         }
 
-        $repeatableEvents = array_filter($dueEvents, fn($event) => $event->isRepeatable());
+        $repeatableEvents = array_filter($dueEvents, static fn($event) => $event->isRepeatable());
+
         if ($verbose) {
             $this->io->info(sprintf('Found %d repeatable events out of %d total events', count($repeatableEvents), count($dueEvents)));
         }
@@ -178,7 +195,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             (int)$startedAt->hour,
             (int)$startedAt->minute,
             59,
-            999999,
+            999_999,
         );
 
         if ($verbose) {
@@ -209,7 +226,10 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
 
                 if ($paused && !$event->runsWhenPaused()) {
-                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event));
+                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                        $event,
+                        ScheduledTaskSkipReasonEnum::Paused,
+                    ));
                     continue;
                 }
 
@@ -223,6 +243,10 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
 
                 if (!$event->filtersPass()) {
+                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                        $event,
+                        ScheduledTaskSkipReasonEnum::ConditionNotMet,
+                    ));
                     if ($verbose) {
                         $this->io->info(sprintf('Skipping repeatable [%s] - other filters did not pass.', $event->getSummaryForDisplay()));
                     }

@@ -53,8 +53,12 @@ class CallbackEvent extends Event
      * @param \DateTimeZone|string|null $timezone The timezone
      * @throws \InvalidArgumentException
      */
-    public function __construct(EventMutexInterface $mutex, mixed $callback, array $parameters = [], DateTimeZone|string|null $timezone = null)
-    {
+    public function __construct(
+        EventMutexInterface $mutex,
+        mixed $callback,
+        array $parameters = [],
+        DateTimeZone|string|null $timezone = null,
+    ) {
         if (!is_string($callback) && !is_callable($callback)) {
             throw new InvalidArgumentException(
                 'Invalid scheduled callback event. Must be a string or callable.',

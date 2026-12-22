@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Command;
 
+use Cake\Chronos\Chronos;
 use Cake\Console\ConsoleOptionParser;
 use Cake\Core\Configure;
+use Crustum\Scheduling\CallbackEvent;
 use Crustum\Scheduling\CronExpressionTimezoneConverter;
 use Crustum\Scheduling\Event;
 use DateTimeZone;
@@ -16,6 +18,14 @@ use DateTimeZone;
  */
 class ScheduleListCommand extends BaseSchedulerCommand
 {
+    /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule list';
+    }
+
     /**
      * Get the description.
      *
@@ -35,11 +45,15 @@ class ScheduleListCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addOption('timezone', [
                 'help' => 'The timezone that times and expressions should be displayed in',
                 'default' => null,
+            ])
+            ->addOption('json', [
+                'help' => 'Output the scheduled events as JSON',
+                'boolean' => true,
+                'default' => false,
             ]);
 
         return $parser;
@@ -55,12 +69,25 @@ class ScheduleListCommand extends BaseSchedulerCommand
         $schedule = $this->getSchedule();
         $events = $schedule->events();
         if ($events === []) {
+            if ((bool)$this->args->getOption('json')) {
+                $this->io->out('[]');
+
+                return static::CODE_SUCCESS;
+            }
+
             $this->io->info('No scheduled events are defined.');
 
             return static::CODE_SUCCESS;
         }
 
         $displayTimezone = $this->resolveDisplayTimezone();
+
+        if ((bool)$this->args->getOption('json')) {
+            $this->displayJson($events, $displayTimezone);
+
+            return static::CODE_SUCCESS;
+        }
+
         $this->io->info(sprintf('Found %d scheduled event(s):', count($events)));
         $this->io->out('');
 
@@ -90,6 +117,51 @@ class ScheduleListCommand extends BaseSchedulerCommand
             ?: date_default_timezone_get();
 
         return new DateTimeZone((string)$timezone);
+    }
+
+    /**
+     * Output the scheduled events as JSON, one row per converted expression.
+     *
+     * When no explicit `--timezone` option is given each event is rendered in
+     * its own timezone; otherwise the given display timezone wins for every row.
+     *
+     * @param array<\Crustum\Scheduling\Event> $events The scheduled events
+     * @param \DateTimeZone $displayTimezone The display timezone
+     * @return void
+     */
+    protected function displayJson(array $events, DateTimeZone $displayTimezone): void
+    {
+        $rows = [];
+
+        foreach ($events as $event) {
+            $timezone = $this->args->getOption('timezone') !== null
+                ? $displayTimezone
+                : CronExpressionTimezoneConverter::resolveEventTimezone($event, $displayTimezone);
+
+            $nextDueDate = $event->nextRunDate(Chronos::now())->setTimezone($timezone);
+
+            if ($event instanceof CallbackEvent) {
+                $command = $event->getSummaryForDisplay();
+            } else {
+                $command = $event->command ?? '';
+            }
+
+            foreach (CronExpressionTimezoneConverter::forEvent($event, $timezone) as $expression) {
+                $rows[] = [
+                    'expression' => $expression,
+                    'command' => $command,
+                    'description' => $event->getDescription(),
+                    'next_due_date' => $nextDueDate->format('Y-m-d H:i:s P'),
+                    'next_due_date_human' => $nextDueDate->diffForHumans(),
+                    'timezone' => $timezone->getName(),
+                    'has_mutex' => $event->mutex->exists($event),
+                    'repeat_seconds' => $event->isRepeatable() ? $event->repeatSeconds : null,
+                    'on_one_server' => $event->onOneServer,
+                ];
+            }
+        }
+
+        $this->io->out((string)json_encode($rows, JSON_UNESCAPED_SLASHES));
     }
 
     /**

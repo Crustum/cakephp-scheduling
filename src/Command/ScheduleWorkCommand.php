@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Command;
 
 use Cake\Chronos\Chronos;
-use Cake\Console\ConsoleIoInterface;
 use Cake\Console\ConsoleOptionParser;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Schedule;
@@ -30,6 +29,14 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
     protected bool $isRunning = false;
 
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule work';
+    }
+
+    /**
      * Get the description.
      *
      * @return string
@@ -48,8 +55,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addOption('interval', [
                 'short' => 'i',
                 'help' => 'The interval in seconds between scheduler runs (default: 60)',
@@ -91,7 +97,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
         $startTime = time();
 
         $this->bindGracefulTermination(function (int $signal): void {
-            $this->handleGracefulTermination($signal, $this->io);
+            $this->handleGracefulTermination($signal);
         });
 
         $this->isRunning = true;
@@ -125,7 +131,7 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                 }
 
                 try {
-                    $this->runScheduler($this->io, $verbose);
+                    $this->runScheduler($verbose);
                 } catch (Throwable $e) {
                     $this->io->error(sprintf('Scheduler run failed: %s', $e->getMessage()));
 
@@ -155,11 +161,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
     /**
      * Run the scheduler once.
      *
-     * @param \Cake\Console\ConsoleIoInterface $io The console io
      * @param bool $verbose Whether to show verbose output
      * @return void
      */
-    protected function runScheduler(ConsoleIoInterface $io, bool $verbose): void
+    protected function runScheduler(bool $verbose): void
     {
         $schedule = $this->getSchedule();
         $dueEvents = $schedule->dueEvents();
@@ -202,23 +207,30 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
 
             if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
                 if ($verbose) {
-                    $this->io->info(sprintf('Skipping [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
+                    $this->io->info(sprintf(
+                        'Skipping [%s] because the command already ran on another server.',
+                        $event->getSummaryForDisplay(),
+                    ));
                 }
 
                 continue;
             }
 
-            $this->runEvent($event, $this->io, $verbose);
+            $this->runEvent($event, $verbose);
         }
 
-        $repeatableEvents = array_filter($dueEvents, fn($event) => $event->isRepeatable());
+        $repeatableEvents = array_filter($dueEvents, static fn($event) => $event->isRepeatable());
 
         if ($verbose) {
-            $this->io->info(sprintf('Found %d repeatable events out of %d total events', count($repeatableEvents), count($dueEvents)));
+            $this->io->info(sprintf(
+                'Found %d repeatable events out of %d total events',
+                count($repeatableEvents),
+                count($dueEvents),
+            ));
         }
 
         if ($repeatableEvents !== []) {
-            $this->repeatEvents($repeatableEvents, $this->io, $verbose);
+            $this->repeatEvents($repeatableEvents, $verbose);
         }
 
         $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
@@ -232,18 +244,17 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
      * Run repeatable events in a tight loop for the rest of the minute.
      *
      * @param array<\Crustum\Scheduling\Event> $events The repeatable events
-     * @param \Cake\Console\ConsoleIoInterface $io The console io
      * @param bool $verbose Whether to show verbose output
      * @return void
      */
-    protected function repeatEvents(array $events, ConsoleIoInterface $io, bool $verbose): void
+    protected function repeatEvents(array $events, bool $verbose): void
     {
         $startedAt = Chronos::now();
         $endOfMinute = $startedAt->setTime(
             (int)$startedAt->hour,
             (int)$startedAt->minute,
             59,
-            999999,
+            999_999,
         );
 
         if ($verbose) {
@@ -280,7 +291,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                 if ($event->shouldSkipDueToOverlapping()) {
                     $event->skippedBecauseOverlapping = true;
                     if ($verbose) {
-                        $this->io->info(sprintf('Skipping repeatable [%s] - overlapping execution.', $event->getSummaryForDisplay()));
+                        $this->io->info(sprintf(
+                            'Skipping repeatable [%s] - overlapping execution.',
+                            $event->getSummaryForDisplay(),
+                        ));
                     }
 
                     continue;
@@ -288,7 +302,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
 
                 if (!$event->filtersPass()) {
                     if ($verbose) {
-                        $this->io->info(sprintf('Skipping repeatable [%s] - other filters did not pass.', $event->getSummaryForDisplay()));
+                        $this->io->info(sprintf(
+                            'Skipping repeatable [%s] - other filters did not pass.',
+                            $event->getSummaryForDisplay(),
+                        ));
                     }
 
                     continue;
@@ -298,14 +315,17 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                     $schedule = $this->getSchedule();
                     if (!$schedule->serverShouldRun($event, Chronos::now())) {
                         if ($verbose) {
-                            $this->io->info(sprintf('Skipping repeatable [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
+                            $this->io->info(sprintf(
+                                'Skipping repeatable [%s] because the command already ran on another server.',
+                                $event->getSummaryForDisplay(),
+                            ));
                         }
 
                         continue;
                     }
                 }
 
-                $this->runEvent($event, $this->io, $verbose);
+                $this->runEvent($event, $verbose);
             }
 
             if (!$this->isRunning) {
@@ -325,11 +345,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
      * Run a single scheduled event.
      *
      * @param \Crustum\Scheduling\Event $event The event to run
-     * @param \Cake\Console\ConsoleIoInterface $io The console io
      * @param bool $verbose Whether to show verbose output
      * @return void
      */
-    protected function runEvent(Event $event, ConsoleIoInterface $io, bool $verbose): void
+    protected function runEvent(Event $event, bool $verbose): void
     {
         $summary = $event->getSummaryForDisplay();
 
@@ -355,10 +374,9 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
      * Handle graceful termination signal.
      *
      * @param int $signal The signal received
-     * @param \Cake\Console\ConsoleIoInterface $io The console io
      * @return void
      */
-    protected function handleGracefulTermination(int $signal, ConsoleIoInterface $io): void
+    protected function handleGracefulTermination(int $signal): void
     {
         $this->io->out('');
         $this->io->info('Received termination signal. Stopping scheduler worker...');

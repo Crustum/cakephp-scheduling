@@ -3,22 +3,37 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
-use Cake\Cache\Cache;
+use Cake\Lock\AcquiredLock;
+use Cake\Lock\Lock;
 use DateTimeInterface;
 
 /**
- * Cache Scheduling Mutex
+ * Lock Scheduling Mutex
  *
- * Cache-based implementation of scheduling mutex for single-server execution.
+ * Cake Lock based implementation of scheduling mutex for single-server execution.
+ * The store names a Cake Lock configuration; when no such configuration exists the
+ * plugin bootstrap registers a File lock default under the same name.
  */
 class CacheSchedulingMutex implements SchedulingMutexInterface, CacheAwareInterface
 {
     /**
-     * The cache store that should be used.
+     * The lock configuration that should be used.
      *
      * @var string
      */
-    public string $store = 'default';
+    public string $store = 'scheduler_mutex';
+
+    /**
+     * Locks acquired in this process, keyed by lock configuration and mutex name.
+     *
+     * Acquired locks must be retained for the process lifetime: a lock releases
+     * itself when the acquired lock object is destructed, so a temporary mutex
+     * instance must not let its lock fall out of scope. Expired entries are
+     * pruned lazily.
+     *
+     * @var array<string, \Cake\Lock\AcquiredLock>
+     */
+    protected static array $locks = [];
 
     /**
      * Attempt to obtain a scheduling mutex for the given event.
@@ -29,13 +44,29 @@ class CacheSchedulingMutex implements SchedulingMutexInterface, CacheAwareInterf
      */
     public function create(Event $event, DateTimeInterface $time): bool
     {
-        $key = $event->mutexName() . $time->format('Hi');
+        $this->pruneExpired();
 
-        if ($this->exists($event, $time)) {
+        $name = $event->mutexName() . $time->format('Hi');
+        $key = $this->store . "\0" . $name;
+
+        if (isset(static::$locks[$key])) {
+            if (Lock::isLocked($name, $this->store)) {
+                return false;
+            }
+
+            static::$locks[$key]->release();
+            unset(static::$locks[$key]);
+        }
+
+        $lock = Lock::acquire($name, 3600, $this->store);
+
+        if (!$lock instanceof AcquiredLock) {
             return false;
         }
 
-        return Cache::write($key, time(), $this->store);
+        static::$locks[$key] = $lock;
+
+        return true;
     }
 
     /**
@@ -47,16 +78,15 @@ class CacheSchedulingMutex implements SchedulingMutexInterface, CacheAwareInterf
      */
     public function exists(Event $event, DateTimeInterface $time): bool
     {
-        $key = $event->mutexName() . $time->format('Hi');
-        $value = Cache::read($key, $this->store);
+        $this->pruneExpired();
 
-        return $value !== false;
+        return Lock::isLocked($event->mutexName() . $time->format('Hi'), $this->store);
     }
 
     /**
-     * Specify the cache store that should be used.
+     * Specify the lock configuration that should be used.
      *
-     * @param string $store The cache store name
+     * @param string $store The lock configuration name
      * @return static
      */
     public function useStore(string $store): static
@@ -64,5 +94,19 @@ class CacheSchedulingMutex implements SchedulingMutexInterface, CacheAwareInterf
         $this->store = $store;
 
         return $this;
+    }
+
+    /**
+     * Drop retained locks whose TTL has elapsed.
+     *
+     * @return void
+     */
+    protected function pruneExpired(): void
+    {
+        foreach (static::$locks as $key => $lock) {
+            if ($lock->isExpired()) {
+                unset(static::$locks[$key]);
+            }
+        }
     }
 }

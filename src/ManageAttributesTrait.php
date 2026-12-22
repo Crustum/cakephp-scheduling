@@ -231,7 +231,7 @@ trait ManageAttributesTrait
      */
     public function when(callable|bool $callback): static
     {
-        $this->filters[] = is_callable($callback) ? $callback : (fn(): bool => $callback);
+        $this->filters[] = is_callable($callback) ? $callback : static fn(): bool => $callback;
 
         return $this;
     }
@@ -244,7 +244,7 @@ trait ManageAttributesTrait
      */
     public function skip(callable|bool $callback): static
     {
-        $this->rejects[] = is_callable($callback) ? $callback : (fn(): bool => $callback);
+        $this->rejects[] = is_callable($callback) ? $callback : static fn(): bool => $callback;
 
         return $this;
     }

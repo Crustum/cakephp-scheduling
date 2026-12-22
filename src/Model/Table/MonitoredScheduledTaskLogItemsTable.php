@@ -65,17 +65,14 @@ class MonitoredScheduledTaskLogItemsTable extends Table
      */
     public function validationDefault(Validator $validator): Validator
     {
-        $validator
-            ->integer('id')
+        $validator->integer('id')
             ->allowEmptyString('id', null, 'create');
 
-        $validator
-            ->integer('monitored_scheduled_task_id')
+        $validator->integer('monitored_scheduled_task_id')
             ->requirePresence('monitored_scheduled_task_id', 'create')
             ->notEmptyString('monitored_scheduled_task_id');
 
-        $validator
-            ->scalar('type')
+        $validator->scalar('type')
             ->maxLength('type', 20)
             ->requirePresence('type', 'create')
             ->notEmptyString('type')
@@ -141,7 +138,9 @@ class MonitoredScheduledTaskLogItemsTable extends Table
      */
     public function findByTaskName(SelectQuery $query, array $options): SelectQuery
     {
-        return $query->matching('MonitoredScheduledTasks', fn(SelectQuery $q): SelectQuery => $q->where(['MonitoredScheduledTasks.name' => $options['task_name']]));
+        return $query->matching('MonitoredScheduledTasks', static fn(SelectQuery $q): SelectQuery => $q->where([
+            'MonitoredScheduledTasks.name' => $options['task_name'],
+        ]));
     }
 
     /**
@@ -308,7 +307,7 @@ class MonitoredScheduledTaskLogItemsTable extends Table
         }
 
         $items = $query->toArray();
-        $runtimes = array_filter(array_map(fn($item) => $item->getRuntime(), $items));
+        $runtimes = array_filter(array_map(static fn($item) => $item->getRuntime(), $items));
 
         if ($runtimes === []) {
             return null;

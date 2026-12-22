@@ -6,6 +6,7 @@ namespace Crustum\Scheduling;
 use Cake\Chronos\Chronos;
 use Cake\Event\Event as CakeEvent;
 use Cake\Event\EventManager;
+use Cake\Http\Client;
 use Cake\Log\Log;
 use Closure;
 use Cron\CronExpression;
@@ -277,7 +278,7 @@ class Event
             return $process->run();
         }
 
-        $process->run(function ($type, $buffer) use ($process): void {
+        $process->run(static function ($type, $buffer) use ($process): void {
             if ($type === $process::ERR) {
                 Log::error('Scheduled command error: ' . trim($buffer));
             }
@@ -537,6 +538,140 @@ class Event
     }
 
     /**
+     * Register a callback to ping a given URL before the operation.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingBefore(string $url): static
+    {
+        return $this->before($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL before the operation if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingBeforeIf(bool $value, string $url): static
+    {
+        return $value ? $this->pingBefore($url) : $this;
+    }
+
+    /**
+     * Register a callback to ping a given URL after the operation.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function thenPing(string $url): static
+    {
+        return $this->then($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL after the operation if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function thenPingIf(bool $value, string $url): static
+    {
+        return $value ? $this->thenPing($url) : $this;
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation succeeds.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnSuccess(string $url): static
+    {
+        return $this->onSuccess($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation succeeds and if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnSuccessIf(bool $value, string $url): static
+    {
+        return $value ? $this->onSuccess($this->pingCallback($url)) : $this;
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation fails.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnFailure(string $url): static
+    {
+        return $this->onFailure($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation fails and if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnFailureIf(bool $value, string $url): static
+    {
+        return $value ? $this->onFailure($this->pingCallback($url)) : $this;
+    }
+
+    /**
+     * Get the callback that pings the given URL.
+     *
+     * @param string $url The URL to ping
+     * @return \Closure The ping callback
+     */
+    protected function pingCallback(string $url): Closure
+    {
+        return function () use ($url): void {
+            try {
+                $this->pingUrl($url);
+            } catch (Throwable $throwable) {
+                Log::error('Scheduled event ping failed: ' . $throwable->getMessage());
+            }
+        };
+    }
+
+    /**
+     * Ping the given URL.
+     *
+     * @param string $url The URL to ping
+     * @return void
+     */
+    protected function pingUrl(string $url): void
+    {
+        $response = $this->pingHttpClient()->get($url, [], ['timeout' => 30]);
+
+        if (!$response->isOk()) {
+            Log::error(sprintf('Scheduled event ping to [%s] failed with status [%s].', $url, (string)$response->getStatusCode()));
+        }
+    }
+
+    /**
+     * Get the HTTP client used to send pings.
+     *
+     * @return \Cake\Http\Client The HTTP client
+     */
+    protected function pingHttpClient(): Client
+    {
+        return new Client();
+    }
+
+    /**
      * Get the summary of the event for display.
      *
      * @return string The summary
@@ -558,12 +693,17 @@ class Event
      * @param bool $allowCurrentDate Whether to allow current date
      * @return \Cake\Chronos\Chronos The next run date
      */
-    public function nextRunDate(DateTimeInterface|string $currentTime = 'now', int $nth = 0, bool $allowCurrentDate = false): Chronos
-    {
+    public function nextRunDate(
+        DateTimeInterface|string $currentTime = 'now',
+        int $nth = 0,
+        bool $allowCurrentDate = false,
+    ): Chronos {
         $timezone = $this->timezone instanceof DateTimeZone ? $this->timezone->getName() : $this->timezone;
 
-        return Chronos::instance(new CronExpression($this->getExpression())
-            ->getNextRunDate($currentTime, $nth, $allowCurrentDate, $timezone));
+        return Chronos::instance(
+            (new CronExpression($this->getExpression()))
+                ->getNextRunDate($currentTime, $nth, $allowCurrentDate, $timezone),
+        );
     }
 
     /**
@@ -583,8 +723,8 @@ class Event
      */
     public function mutexName(): string
     {
-        return 'schedule-' .
-            sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
+        return 'schedule-'
+            . sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
     }
 
     /**

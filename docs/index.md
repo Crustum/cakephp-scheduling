@@ -8,11 +8,14 @@
 - [Defining Schedules](#defining-schedules)
     - [Scheduling CakePHP Commands](#scheduling-cakephp-commands)
     - [Scheduling Shell Commands](#scheduling-shell-commands)
+    - [Scheduling Queued Jobs](#scheduling-queued-jobs)
     - [Schedule Frequency Options](#schedule-frequency-options)
     - [Timezones](#timezones)
     - [Preventing Task Overlaps](#preventing-task-overlaps)
     - [Running Tasks on One Server](#running-tasks-on-one-server)
+    - [Mutex Lock Configuration](#mutex-lock-configuration)
     - [Background Tasks](#background-tasks)
+    - [Pinging a Monitoring URL](#pinging-a-monitoring-url)
     - [Schedule Groups](#schedule-groups)
 - [Running the Scheduler](#running-the-scheduler)
     - [Sub-Minute Scheduled Tasks](#sub-minute-scheduled-tasks)
@@ -61,7 +64,7 @@ $this->addPlugin(\SignalHandler\SignalHandlerPlugin::class);
 bin/cake manifest install --plugin Crustum/Scheduling
 ```
 
-The Scheduling plugin will create `config/scheduling.php`, copy monitoring migrations into the application, and append loading of `config/scheduling.php` to `config/bootstrap.php`. See [Installation](Installation.md) for details.
+The Scheduling plugin will create `config/scheduling.php` and copy monitoring migrations into the application. See [Installation](Installation.md) for details. When no `Scheduling` configuration is loaded yet, the plugin bootstrap loads your application's `config/scheduling.php` if it exists, otherwise the shipped defaults. It also registers File-backed default configurations when missing: a `scheduler` cache (used for pause/interrupt control flags) and a `scheduler_mutex` lock (used for event mutexes). These defaults are for single-host deployments; override them with shared engines for multi-server setups, as described under [Mutex Lock Configuration](#mutex-lock-configuration).
 
 <a name="defining-schedules"></a>
 ## Defining Schedules
@@ -133,6 +136,35 @@ The `exec` method may be used to issue a command to the operating system:
 ```php
 $schedule->exec('node /home/forge/script.js')->daily();
 ```
+
+<a name="scheduling-queued-jobs"></a>
+### Scheduling Queued Jobs
+
+The Scheduling plugin deliberately has no `job()` method and does not depend on any queue plugin. To run scheduled work on a queue instead of spawning a console command subprocess on every tick, schedule a callback with `call()` whose only job is to dispatch work onto your queue. The closure runs in the scheduler process when the event is due; the actual handling happens on your queue workers.
+
+With plain `cakephp/queue`, push the job directly from the closure:
+
+```php
+use Cake\Queue\QueueManager;
+use App\Job\SendReportJob;
+
+$schedule->call(function (): void {
+    QueueManager::push(SendReportJob::class, ['id' => 43], ['config' => 'default']);
+})->daily();
+```
+
+With `crustum/cakephp-queue`, dispatch a typed command through the command bus (the handler job is mapped with the `#[Handles]` attribute), or call the job's own `dispatch()` when the job uses `DispatchableTrait`:
+
+```php
+use Crustum\Queue\CommandBus;
+use App\Command\SendReportCommand;
+
+$schedule->call(function (): void {
+    CommandBus::dispatch(new SendReportCommand(id: 43));
+})->daily();
+```
+
+Keep the closure short and capture only scalar values: build the payload or command inside the closure and merely dispatch it. Scheduling frequencies, filters, overlap protection, and lifecycle hooks (`before`, `after`, `then`, `onSuccess`, `onFailure`, and the ping hooks) work on callback events exactly as on command events. Note that for callback-dispatched jobs these hooks fire around the dispatch in the scheduler process: `pingOnSuccess` and `onSuccess` mean the job was accepted by the queue, not that a worker completed it. Worker-side outcomes remain visible through your queue's failed-jobs handling.
 
 <a name="schedule-frequency-options"></a>
 ### Schedule Frequency Options
@@ -209,13 +241,13 @@ The second argument controls whether the lock is released when the process recei
 $schedule->command('emails send')->withoutOverlapping(10, false);
 ```
 
-Behind the scenes, the `withoutOverlapping` method utilizes your application's cache to obtain locks. If necessary, you can clear these cache locks using the `schedule clear` console command. This is typically only necessary if a task becomes stuck due to an unexpected server problem.
+Behind the scenes, the `withoutOverlapping` method utilizes Cake Lock to obtain locks. The plugin registers a File lock configuration named `scheduler_mutex` by default; define your own `scheduler_mutex` Lock configuration with a shared engine (such as Redis or Memcached) for multi-server deployments. If necessary, you can clear these locks using the `schedule clear` console command. This is typically only necessary if a task becomes stuck due to an unexpected server problem.
 
 <a name="running-tasks-on-one-server"></a>
 ### Running Tasks on One Server
 
 > **Warning**
-> To utilize this feature, your application must be using the `database`, `memcached`, `dynamodb`, or `redis` cache driver as your application's default cache driver. In addition, all servers must be communicating with the same central cache server.
+> To utilize this feature, your application must define a shared `scheduler_mutex` Lock configuration backed by a central server (for example Redis or Memcached), and all servers must use the same lock configuration. The plugin's default File lock configuration only works on a single host.
 
 If your application's scheduler is running on multiple servers, you may limit a scheduled job to only execute on a single server. For instance, assume you have a scheduled task that generates a new report every Friday night. If the task scheduler is running on three worker servers, the scheduled task will run on all three servers and generate the report three times. Not good!
 
@@ -238,6 +270,25 @@ Schedule::alwaysOnOneServer();
 
 Scheduled closures without a `name` are excluded and will continue to run on every server.
 
+<a name="mutex-lock-configuration"></a>
+### Mutex Lock Configuration
+
+Overlap and single-server protection use Cake Lock (`Cake\Lock\Lock`) under the `scheduler_mutex` lock configuration, which the plugin bootstrap registers as a File lock when missing. The File engine only coordinates within one host. For multi-server deployments, define a shared `scheduler_mutex` lock configuration in your application bootstrap before the plugin loads, for example with Redis:
+
+```php
+use Cake\Lock\Engine\RedisLockEngine;
+use Cake\Lock\Lock;
+
+Lock::setConfig('scheduler_mutex', [
+    'className' => RedisLockEngine::class,
+    'connection' => 'default',
+]);
+```
+
+`Schedule::useCache($store)` sets the lock configuration name used by both mutexes; despite the historical name it now expects a Lock configuration, not a cache store. Locks are released explicitly when an event finishes, and `schedule clear` force-releases the mutex locks of all scheduled events (its `--store` option names the lock configuration, default `scheduler_mutex`; `--pattern` limits clearing to events whose mutex name contains the pattern).
+
+The pause/interrupt control flags are separate from mutex locks: they live in the `scheduler` cache configuration, which the plugin bootstrap also registers as File when missing. Point `Scheduling.mutex_store` at a shared cache configuration when pause and interrupt signals must propagate between servers. A cache configuration named `scheduler_mutex` defined by older applications is no longer used for mutexes, but remains valid as a control store when referenced from `Scheduling.mutex_store`.
+
 <a name="background-tasks"></a>
 ### Background Tasks
 
@@ -251,6 +302,28 @@ $schedule->command('analytics report')
 
 > **Warning**
 > The `runInBackground` method may only be used when scheduling tasks via the `command` and `exec` methods.
+
+<a name="pinging-a-monitoring-url"></a>
+### Pinging a Monitoring URL
+
+You may notify an external monitoring service (for example a dead man's switch such as healthchecks.io) by pinging a URL at lifecycle points of a task. A ping is a plain HTTP GET sent with the Cake HTTP client and a 30 second timeout; failures are logged and never change the task outcome.
+
+```php
+$schedule->command('reports generate')
+    ->dailyAt('02:00')
+    ->pingBefore('https://hc-ping.com/your-uuid/start')
+    ->pingOnSuccess('https://hc-ping.com/your-uuid')
+    ->pingOnFailure('https://hc-ping.com/your-uuid/fail');
+```
+
+The available methods mirror the event lifecycle hooks:
+
+- `pingBefore($url)` — ping before the task runs;
+- `thenPing($url)` — ping after the task finishes, regardless of the outcome;
+- `pingOnSuccess($url)` — ping only when the task succeeds;
+- `pingOnFailure($url)` — ping only when the task fails.
+
+Each method has a conditional `*If(bool $value, $url)` variant (`pingBeforeIf()`, `thenPingIf()`, `pingOnSuccessIf()`, `pingOnFailureIf()`) that registers the ping only when the condition is true. Ping hooks also work inside schedule groups: they are deferred and replayed onto every event in the group, like the other lifecycle callbacks.
 
 <a name="schedule-groups"></a>
 ### Schedule Groups
@@ -323,6 +396,8 @@ While the scheduler is paused, no scheduled tasks will run. You may resume sched
 ```shell
 bin/cake schedule resume
 ```
+
+Pause and interrupt signals are stored as flags in the `scheduler` cache configuration, which the plugin bootstrap registers as File when missing. On multi-server setups point `Scheduling.mutex_store` at a shared cache configuration so the signals propagate between servers.
 
 If a task should still run while the scheduler is paused, you may mark it with the `evenWhenPaused` method:
 

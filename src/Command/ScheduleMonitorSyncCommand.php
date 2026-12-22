@@ -18,6 +18,14 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
     /**
      * @inheritDoc
      */
+    public static function defaultName(): string
+    {
+        return 'schedule monitor sync';
+    }
+
+    /**
+     * @inheritDoc
+     */
     #[Override]
     public static function getDescription(): string
     {
@@ -32,11 +40,10 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
      */
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
-        $parser
-            ->addOption('keep-old', [
-                'help' => 'Keep existing monitored tasks not in current schedule',
-                'boolean' => true,
-            ])
+        $parser->addOption('keep-old', [
+            'help' => 'Keep existing monitored tasks not in current schedule',
+            'boolean' => true,
+        ])
             ->addOption('dry-run', [
                 'help' => 'Show what would be synced without making changes',
                 'boolean' => true,

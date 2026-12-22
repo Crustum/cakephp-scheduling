@@ -58,7 +58,7 @@ class CronExpressionTimezoneConverter
      * @param \DateTimeZone $defaultTimezone The default display timezone
      * @return \DateTimeZone
      */
-    protected static function resolveEventTimezone(Event $event, DateTimeZone $defaultTimezone): DateTimeZone
+    public static function resolveEventTimezone(Event $event, DateTimeZone $defaultTimezone): DateTimeZone
     {
         if ($event->timezone instanceof DateTimeZone) {
             return $event->timezone;
@@ -99,7 +99,8 @@ class CronExpressionTimezoneConverter
         );
 
         if (
-            $nextAt instanceof DateTimeImmutable && $totalOffsetMinutes !== intdiv(
+            $nextAt instanceof DateTimeImmutable
+            && $totalOffsetMinutes !== intdiv(
                 $displayTimezone->getOffset($nextAt) - $eventTimezone->getOffset($nextAt),
                 60,
             )
@@ -423,7 +424,7 @@ class CronExpressionTimezoneConverter
 
         foreach ($values as $value) {
             $carry = (int)floor(($value + $offset - $min) / $mod);
-            $groups[$carry][] = $value + $offset - $carry * $mod;
+            $groups[$carry][] = $value + $offset - ($carry * $mod);
         }
 
         foreach ($groups as &$group) {

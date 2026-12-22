@@ -56,7 +56,9 @@ class ScheduledTasksRecorder extends BaseRecorder implements EventListenerInterf
 
             try {
                 /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $monitoredTasksTable */
-                $monitoredTasksTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+                $monitoredTasksTable = TableRegistry::getTableLocator()->get(
+                    'Crustum/Scheduling.MonitoredScheduledTasks',
+                );
                 $stats = $monitoredTasksTable->getStatistics();
                 $taskDetails = $monitoredTasksTable->getAllTasksStatusInfo();
                 $this->rhythm->set(
