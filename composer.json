@@ -13,7 +13,6 @@
     "require-dev": {
         "phpunit/phpunit": "^10.5 | ^12.5 | ^13.0",
         "cakephp/cakephp-codesniffer": "^5.3",
-        "cakephp/mago-rules": "dev-main",
         "crustum/plugin-manifest": "^1.2",
         "crustum/rhythm": "^1.0",
         "phpstan/phpstan": "^2.3",
