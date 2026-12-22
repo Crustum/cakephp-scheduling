@@ -55,16 +55,32 @@ class CommandBuilder
         $output = $this->escapeArgument($event->output);
         $redirect = $event->shouldAppendOutput ? ' >> ' : ' > ';
 
-        $finished = $this->normalizeCommandForOS(self::getCakeCommandPrefix() . 'schedule finish "' . $event->mutexName() . '"');
+        $finished = $this->normalizeCommandForOS(
+            self::getCakeCommandPrefix() . 'schedule finish "' . $event->mutexName() . '"',
+        );
 
         if (self::isWindows()) {
-            return 'start /b cmd /v:on /c "(' . $command . ' & ' . $finished . ' ^!ERRORLEVEL^!)' . $redirect . $output . ' 2>&1"';
+            return 'start /b cmd /v:on /c "('
+                    . $command
+                    . ' & '
+                    . $finished
+                    . ' ^!ERRORLEVEL^!)'
+                    . $redirect
+                    . $output
+                    . ' 2>&1"';
         }
 
         return $this->ensureCorrectUser(
             $event,
-            '(' . $command . $redirect . $output . ' 2>&1 ; ' . $finished . ' "$?") > '
-            . $this->escapeArgument($event->getDefaultOutput()) . ' 2>&1 &'
+            '('
+                . $command
+                . $redirect
+                . $output
+                . ' 2>&1 ; '
+                . $finished
+                . ' "$?") > '
+                . $this->escapeArgument($event->getDefaultOutput())
+                . ' 2>&1 &',
         );
     }
 
@@ -161,7 +177,10 @@ class CommandBuilder
      */
     public static function isCakeCommand(string $command): bool
     {
-        return (bool)preg_match('/^(?:\'[^\']+\'|"[^"]+"|\S+)\s+bin[\\\\\/]cake\.php(?=\s|$)|^bin[\\\\\/]cake\.php(?=\s|$)/', $command);
+        return (bool)preg_match(
+            '/^(?:\'[^\']+\'|"[^"]+"|\S+)\s+bin[\\\\\/]cake\.php(?=\s|$)|^bin[\\\\\/]cake\.php(?=\s|$)/',
+            $command,
+        );
     }
 
     /**
@@ -176,7 +195,12 @@ class CommandBuilder
             return null;
         }
 
-        return (string)preg_replace('/^(?:\'[^\']+\'|"[^"]+"|\S+)\s+bin[\\\\\/]cake\.php\s?|^bin[\\\\\/]cake\.php\s?/', '', $command, 1);
+        return (string)preg_replace(
+            '/^(?:\'[^\']+\'|"[^"]+"|\S+)\s+bin[\\\\\/]cake\.php\s?|^bin[\\\\\/]cake\.php\s?/',
+            '',
+            $command,
+            1,
+        );
     }
 
     /**

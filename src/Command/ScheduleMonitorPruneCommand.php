@@ -18,6 +18,14 @@ class ScheduleMonitorPruneCommand extends Command
     /**
      * @inheritDoc
      */
+    public static function defaultName(): string
+    {
+        return 'schedule monitor prune';
+    }
+
+    /**
+     * @inheritDoc
+     */
     #[Override]
     public static function getDescription(): string
     {

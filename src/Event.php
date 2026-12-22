@@ -6,7 +6,18 @@ namespace Crustum\Scheduling;
 use Cake\Chronos\Chronos;
 use Cake\Event\Event as CakeEvent;
 use Cake\Event\EventManager;
+use Cake\Http\Client;
+use Cake\Log\Log;
+use Closure;
 use Cron\CronExpression;
+use Crustum\Scheduling\Event\ScheduledTaskSkipped;
+use DateTimeInterface;
+use DateTimeZone;
+use LogicException;
+use ReflectionFunction;
+use ReflectionNamedType;
+use SignalHandler\Signal\Signal;
+use SignalHandler\Signal\SignalRegistry;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -36,7 +47,7 @@ class Event
     public function getCommand(): string
     {
         if ($this->command === null) {
-            throw new \LogicException('Command is not set for this event.');
+            throw new LogicException('Command is not set for this event.');
         }
 
         return $this->command;
@@ -106,7 +117,7 @@ class Event
      * @param string $command The command to execute
      * @param \DateTimeZone|string|null $timezone The timezone
      */
-    public function __construct(EventMutexInterface $mutex, string $command, $timezone = null)
+    public function __construct(EventMutexInterface $mutex, string $command, DateTimeZone|string|null $timezone = null)
     {
         $this->mutex = $mutex;
         $this->command = $command;
@@ -137,7 +148,7 @@ class Event
 
         if ($this->shouldSkipDueToOverlapping()) {
             $this->skippedBecauseOverlapping = true;
-            $this->dispatchSchedulerEvent(new \Crustum\Scheduling\Event\ScheduledTaskSkipped($this));
+            $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($this));
 
             return;
         }
@@ -207,7 +218,7 @@ class Event
             return false;
         }
 
-        if (!$this->lastChecked instanceof \Cake\Chronos\Chronos) {
+        if (!$this->lastChecked instanceof Chronos) {
             return true;
         }
 
@@ -245,7 +256,7 @@ class Event
             ROOT,
             null,
             null,
-            null
+            null,
         );
 
         if (!$this->runInBackground) {
@@ -261,15 +272,15 @@ class Event
      * @param \Symfony\Component\Process\Process $process The process
      * @return int The exit code
      */
-    protected function runForegroundProcess($process): int
+    protected function runForegroundProcess(Process $process): int
     {
         if ($this->output !== $this->getDefaultOutput()) {
             return $process->run();
         }
 
-        $process->run(function ($type, $buffer) use ($process): void {
+        $process->run(static function ($type, $buffer) use ($process): void {
             if ($type === $process::ERR) {
-                \Cake\Log\Log::error('Scheduled command error: ' . trim($buffer));
+                Log::error('Scheduled command error: ' . trim($buffer));
             }
         });
 
@@ -325,7 +336,7 @@ class Event
      */
     protected function callEventCallback(callable $callback): mixed
     {
-        if ($callback instanceof \Closure) {
+        if ($callback instanceof Closure) {
             $parameters = $this->eventParametersForCallback($callback);
             if ($parameters !== []) {
                 return $callback(...$parameters);
@@ -341,13 +352,13 @@ class Event
      * @param \Closure $callback The callback
      * @return array<string, mixed>
      */
-    protected function eventParametersForCallback(\Closure $callback): array
+    protected function eventParametersForCallback(Closure $callback): array
     {
-        $reflection = new \ReflectionFunction($callback);
+        $reflection = new ReflectionFunction($callback);
 
         foreach ($reflection->getParameters() as $parameter) {
             $type = $parameter->getType();
-            if ($type instanceof \ReflectionNamedType && !$type->isBuiltin()) {
+            if ($type instanceof ReflectionNamedType && !$type->isBuiltin()) {
                 $typeName = $type->getName();
                 if (is_a($this, $typeName)) {
                     return [$parameter->getName() => $this];
@@ -429,7 +440,7 @@ class Event
      */
     protected function shouldRepeat(): bool
     {
-        if (!$this->lastChecked instanceof \Cake\Chronos\Chronos) {
+        if (!$this->lastChecked instanceof Chronos) {
             return true;
         }
 
@@ -533,6 +544,140 @@ class Event
     }
 
     /**
+     * Register a callback to ping a given URL before the operation.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingBefore(string $url)
+    {
+        return $this->before($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL before the operation if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingBeforeIf(bool $value, string $url)
+    {
+        return $value ? $this->pingBefore($url) : $this;
+    }
+
+    /**
+     * Register a callback to ping a given URL after the operation.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function thenPing(string $url)
+    {
+        return $this->then($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL after the operation if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function thenPingIf(bool $value, string $url)
+    {
+        return $value ? $this->thenPing($url) : $this;
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation succeeds.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnSuccess(string $url)
+    {
+        return $this->onSuccess($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation succeeds and if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnSuccessIf(bool $value, string $url)
+    {
+        return $value ? $this->onSuccess($this->pingCallback($url)) : $this;
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation fails.
+     *
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnFailure(string $url)
+    {
+        return $this->onFailure($this->pingCallback($url));
+    }
+
+    /**
+     * Register a callback to ping a given URL if the operation fails and if the given condition is true.
+     *
+     * @param bool $value The condition value
+     * @param string $url The URL to ping
+     * @return $this
+     */
+    public function pingOnFailureIf(bool $value, string $url)
+    {
+        return $value ? $this->onFailure($this->pingCallback($url)) : $this;
+    }
+
+    /**
+     * Get the callback that pings the given URL.
+     *
+     * @param string $url The URL to ping
+     * @return \Closure The ping callback
+     */
+    protected function pingCallback(string $url): Closure
+    {
+        return function () use ($url): void {
+            try {
+                $this->pingUrl($url);
+            } catch (Throwable $throwable) {
+                Log::error('Scheduled event ping failed: ' . $throwable->getMessage());
+            }
+        };
+    }
+
+    /**
+     * Ping the given URL.
+     *
+     * @param string $url The URL to ping
+     * @return void
+     */
+    protected function pingUrl(string $url): void
+    {
+        $response = $this->pingHttpClient()->get($url, [], ['timeout' => 30]);
+
+        if (!$response->isOk()) {
+            Log::error(sprintf('Scheduled event ping to [%s] failed with status [%s].', $url, (string)$response->getStatusCode()));
+        }
+    }
+
+    /**
+     * Get the HTTP client used to send pings.
+     *
+     * @return \Cake\Http\Client The HTTP client
+     */
+    protected function pingHttpClient(): Client
+    {
+        return new Client();
+    }
+
+    /**
      * Get the summary of the event for display.
      *
      * @return string The summary
@@ -554,12 +699,17 @@ class Event
      * @param bool $allowCurrentDate Whether to allow current date
      * @return \Cake\Chronos\Chronos The next run date
      */
-    public function nextRunDate($currentTime = 'now', int $nth = 0, bool $allowCurrentDate = false): Chronos
-    {
-        $timezone = $this->timezone instanceof \DateTimeZone ? $this->timezone->getName() : $this->timezone;
+    public function nextRunDate(
+        DateTimeInterface|string $currentTime = 'now',
+        int $nth = 0,
+        bool $allowCurrentDate = false,
+    ): Chronos {
+        $timezone = $this->timezone instanceof DateTimeZone ? $this->timezone->getName() : $this->timezone;
 
-        return Chronos::instance((new CronExpression($this->getExpression()))
-            ->getNextRunDate($currentTime, $nth, $allowCurrentDate, $timezone));
+        return Chronos::instance(
+            (new CronExpression($this->getExpression()))
+                ->getNextRunDate($currentTime, $nth, $allowCurrentDate, $timezone),
+        );
     }
 
     /**
@@ -579,8 +729,8 @@ class Event
      */
     public function mutexName(): string
     {
-        return 'schedule-' .
-            sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
+        return 'schedule-'
+            . sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
     }
 
     /**
@@ -605,12 +755,12 @@ class Event
         if (
             !$this->releaseOnTerminationSignals
             || $this->runInBackground
-            || !\SignalHandler\Signal\SignalRegistry::isSupported()
+            || !SignalRegistry::isSupported()
         ) {
             return;
         }
 
-        $registry = new \SignalHandler\Signal\SignalRegistry();
+        $registry = new SignalRegistry();
         $release = function () use ($registry): void {
             $this->removeMutex();
             $registry->unregister();
@@ -619,9 +769,9 @@ class Event
 
         foreach (
             [
-            \SignalHandler\Signal\Signal::SIGTERM,
-            \SignalHandler\Signal\Signal::SIGINT,
-            \SignalHandler\Signal\Signal::SIGQUIT,
+            Signal::SIGTERM,
+            Signal::SIGINT,
+            Signal::SIGQUIT,
             ] as $signal
         ) {
             $registry->register($signal, $release);

@@ -7,6 +7,7 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\ORM\TableRegistry;
+use Exception;
 use Override;
 
 /**
@@ -16,6 +17,14 @@ use Override;
  */
 class ScheduleMonitorListCommand extends BaseSchedulerCommand
 {
+    /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule monitor list';
+    }
+
     /**
      * @inheritDoc
      */
@@ -33,11 +42,10 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
      */
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
-        $parser
-            ->addOption('status', [
-                'help' => 'Filter by status (running, failed, completed, overdue)',
-                'choices' => ['running', 'failed', 'completed', 'overdue'],
-            ])
+        $parser->addOption('status', [
+            'help' => 'Filter by status (running, failed, completed, overdue)',
+            'choices' => ['running', 'failed', 'completed', 'overdue'],
+        ])
             ->addOption('type', [
                 'help' => 'Filter by task type',
             ])
@@ -67,7 +75,7 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
             /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
             $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
             $query = $MonitoredTasks->find()
-                ->contain(['MonitoredScheduledTaskLogItems' => fn($q) => $q->orderByDesc('created')->limit(1)]);
+                ->contain(['MonitoredScheduledTaskLogItems' => static fn($q) => $q->orderByDesc('created')->limit(1)]);
 
             $status = $args->getOption('status');
             if ($status) {
@@ -120,11 +128,11 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 $stats['running'],
                 $stats['failed'],
                 $stats['completed'],
-                $stats['overdue']
+                $stats['overdue'],
             ));
 
             return static::CODE_SUCCESS;
-        } catch (\Exception $exception) {
+        } catch (Exception $exception) {
             $io->error(sprintf('Error listing tasks: %s', $exception->getMessage()));
 
             return static::CODE_ERROR;

@@ -187,4 +187,22 @@ class PendingEventAttributesTest extends TestCase
 
         $this->assertSame($this->attributes, $result);
     }
+
+    public function testMergeAttributesWithPingHooks(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->exitCode = 1;
+
+        $this->attributes->pingBefore('https://example.com/before');
+        $this->attributes->pingOnFailure('https://example.com/failure');
+        $this->attributes->mergeAttributes($event);
+
+        $event->callBeforeCallbacks();
+        $event->callAfterCallbacks();
+
+        $this->assertSame(
+            ['https://example.com/before', 'https://example.com/failure'],
+            $event->pinged,
+        );
+    }
 }

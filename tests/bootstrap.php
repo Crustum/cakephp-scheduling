@@ -44,6 +44,8 @@ use Cake\Cache\Cache;
 use Cake\Core\Configure;
 use Cake\Datasource\ConnectionManager;
 use Cake\Error\ErrorTrap;
+use Cake\Lock\Engine\FileLockEngine;
+use Cake\Lock\Lock;
 use Cake\TestSuite\Fixture\SchemaLoader;
 
 Configure::write('App', ['namespace' => 'TestApp']);
@@ -59,7 +61,8 @@ function ensureDirectoryExists(string $path): void
 ensureDirectoryExists(TMP . 'cache/models');
 ensureDirectoryExists(TMP . 'cache/persistent');
 ensureDirectoryExists(TMP . 'cache/views');
-ensureDirectoryExists(TMP . 'cache/scheduler_mutex');
+ensureDirectoryExists(CACHE . 'scheduler');
+ensureDirectoryExists(CACHE . 'scheduler_mutex_locks');
 ensureDirectoryExists(TMP . 'sessions');
 ensureDirectoryExists(TMP . 'tests');
 ensureDirectoryExists(LOGS);
@@ -69,9 +72,9 @@ $cache = [
         'engine' => 'File',
         'path' => CACHE,
     ],
-    'scheduler_mutex' => [
+    'scheduler' => [
         'engine' => 'File',
-        'path' => CACHE . 'scheduler_mutex' . DS,
+        'path' => CACHE . 'scheduler' . DS,
     ],
     '_cake_translations_' => [
         'className' => 'File',
@@ -90,6 +93,11 @@ $cache = [
 ];
 
 Cache::setConfig($cache);
+
+Lock::setConfig('scheduler_mutex', [
+    'className' => FileLockEngine::class,
+    'path' => CACHE . 'scheduler_mutex_locks' . DS,
+]);
 Configure::write('Session', [
     'defaults' => 'php',
 ]);

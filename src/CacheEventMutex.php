@@ -3,21 +3,35 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
-use Cake\Cache\Cache;
+use Cake\Lock\AcquiredLock;
+use Cake\Lock\Lock;
 
 /**
- * Cache Event Mutex
+ * Lock Event Mutex
  *
- * Cache-based implementation of event mutex for preventing overlapping executions.
+ * Cake Lock based implementation of event mutex for preventing overlapping executions.
+ * The store names a Cake Lock configuration; when no such configuration exists the
+ * plugin bootstrap registers a File lock default under the same name.
  */
 class CacheEventMutex implements EventMutexInterface, CacheAwareInterface
 {
     /**
-     * The cache store that should be used.
+     * The lock configuration that should be used.
      *
      * @var string
      */
     public string $store = 'scheduler_mutex';
+
+    /**
+     * Locks acquired in this process, keyed by lock configuration and mutex name.
+     *
+     * Acquired locks must be retained for the process lifetime: a lock releases
+     * itself when the acquired lock object is destructed, so a temporary mutex
+     * instance must not let its lock fall out of scope.
+     *
+     * @var array<string, \Cake\Lock\AcquiredLock>
+     */
+    protected static array $locks = [];
 
     /**
      * Attempt to obtain an event mutex for the given event.
@@ -28,44 +42,38 @@ class CacheEventMutex implements EventMutexInterface, CacheAwareInterface
      */
     public function create(Event $event, ?int $customTtlSeconds = null): bool
     {
-        $key = $event->mutexName();
-        $exists = $this->exists($event, $customTtlSeconds);
+        $key = $this->store . "\0" . $event->mutexName();
 
-        if ($exists) {
+        if (isset(static::$locks[$key])) {
+            if (!static::$locks[$key]->isExpired() && Lock::isLocked($event->mutexName(), $this->store)) {
+                return false;
+            }
+
+            static::$locks[$key]->release();
+            unset(static::$locks[$key]);
+        }
+
+        $lock = Lock::acquire($event->mutexName(), $customTtlSeconds ?? $event->expiresAt * 60, $this->store);
+
+        if (!$lock instanceof AcquiredLock) {
             return false;
         }
 
-        return Cache::write($key, time(), $this->store);
+        static::$locks[$key] = $lock;
+
+        return true;
     }
 
     /**
      * Determine if an event mutex exists for the given event.
      *
      * @param \Crustum\Scheduling\Event $event The event
-     * @param int|null $customTtlSeconds Custom TTL in seconds (optional)
+     * @param int|null $customTtlSeconds Custom TTL in seconds (unused, kept for interface compatibility)
      * @return bool True if mutex exists and is still valid
      */
     public function exists(Event $event, ?int $customTtlSeconds = null): bool
     {
-        $key = $event->mutexName();
-        $value = Cache::read($key, $this->store);
-
-        if ($value === false) {
-            return false;
-        }
-
-        $ttlSeconds = $customTtlSeconds ?? $event->expiresAt * 60;
-        $createdAt = is_numeric($value) ? (int)$value : 0;
-        $expiresAt = $createdAt + $ttlSeconds;
-        $currentTime = time();
-
-        $isValid = $currentTime < $expiresAt;
-
-        if (!$isValid) {
-            Cache::delete($key, $this->store);
-        }
-
-        return $isValid;
+        return Lock::isLocked($event->mutexName(), $this->store);
     }
 
     /**
@@ -76,15 +84,23 @@ class CacheEventMutex implements EventMutexInterface, CacheAwareInterface
      */
     public function forget(Event $event): void
     {
-        $key = $event->mutexName();
+        $name = $event->mutexName();
+        $key = $this->store . "\0" . $name;
 
-        Cache::delete($key, $this->store);
+        if (isset(static::$locks[$key])) {
+            static::$locks[$key]->release();
+            unset(static::$locks[$key]);
+
+            return;
+        }
+
+        Lock::forceRelease($name, $this->store);
     }
 
     /**
-     * Specify the cache store that should be used.
+     * Specify the lock configuration that should be used.
      *
-     * @param string $store The cache store name
+     * @param string $store The lock configuration name
      * @return static
      */
     public function useStore(string $store): static

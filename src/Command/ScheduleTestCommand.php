@@ -7,6 +7,7 @@ use Cake\Chronos\Chronos;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Throwable;
 
 /**
  * Schedule Test Command
@@ -15,6 +16,14 @@ use Cake\Console\ConsoleOptionParser;
  */
 class ScheduleTestCommand extends BaseSchedulerCommand
 {
+    /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule test';
+    }
+
     /**
      * Get the description.
      *
@@ -34,10 +43,9 @@ class ScheduleTestCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser = parent::buildOptionParser($parser);
-        $parser
-            ->setDescription(self::getDescription())
+        $parser->setDescription(self::getDescription())
             ->addArgument('index', [
-                'help' => 'The index number of the command to run (from schedule:list)',
+                'help' => 'The index number of the command to run (from schedule list)',
                 'required' => true,
             ])
             ->addOption('force', [
@@ -126,7 +134,7 @@ class ScheduleTestCommand extends BaseSchedulerCommand
             $io->success(sprintf('Command executed successfully in %sms.', $runtime));
 
             return static::CODE_SUCCESS;
-        } catch (\Throwable $throwable) {
+        } catch (Throwable $throwable) {
             $io->error(sprintf('Command failed: %s', $throwable->getMessage()));
 
             if ($verbose) {

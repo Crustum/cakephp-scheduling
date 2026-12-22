@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Test\TestCase;
 
-use Cake\Cache\Cache;
+use Cake\Lock\Engine\FileLockEngine;
+use Cake\Lock\Lock;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\CacheEventMutex as Mutex;
@@ -11,26 +12,39 @@ use Crustum\Scheduling\Event;
 
 class CacheEventMutexTest extends TestCase
 {
+    /**
+     * @var array<int, \Crustum\Scheduling\Event>
+     */
+    private array $events = [];
+
     private function createEvent(string $command): Event
     {
         $mutex = new Mutex();
+        $event = new Event($mutex, $command);
+        $this->events[] = $event;
 
-        return new Event($mutex, $command);
+        return $event;
     }
 
     protected function setUp(): void
     {
         parent::setUp();
-        if (!Cache::getConfig('test')) {
-            Cache::setConfig('test', [
-                'className' => 'Array',
-            ]);
-        }
+
+        Lock::drop('test');
+        Lock::setConfig('test', [
+            'className' => FileLockEngine::class,
+            'path' => TMP . 'scheduler_mutex_test_locks' . DS,
+        ]);
     }
 
     protected function tearDown(): void
     {
-        Cache::clear('test');
+        foreach ($this->events as $event) {
+            Lock::forceRelease($event->mutexName(), 'test');
+        }
+        $this->events = [];
+
+        Lock::drop('test');
         parent::tearDown();
     }
 
@@ -44,24 +58,26 @@ class CacheEventMutexTest extends TestCase
         // First creation should succeed
         $this->assertTrue($mutex->create($event));
 
-        // Second creation should fail (already exists)
-        $this->assertFalse($mutex->create($event));
+        // Second creation from another instance should fail (already locked)
+        $other = new CacheEventMutex();
+        $other->useStore('test');
+        $this->assertFalse($other->create($event));
     }
 
-    public function testMutexExpiresAfterTtl(): void
+    public function testMutexLockIsRetainedUntilForget(): void
     {
         $mutex = new CacheEventMutex();
         $mutex->useStore('test');
 
         $event = $this->createEvent('php -v');
-        $event->expiresAt = 1; // 1 minute
 
-        $this->assertTrue($mutex->create($event, 1));
-
+        $this->assertTrue($mutex->create($event));
         $this->assertTrue($mutex->exists($event));
 
-        $event->expiresAt = 0;
+        $mutex->forget($event);
+
         $this->assertFalse($mutex->exists($event));
+        $this->assertTrue($mutex->create($event));
     }
 
     public function testMutexCanBeCleared(): void
@@ -77,6 +93,22 @@ class CacheEventMutexTest extends TestCase
 
         // Clear mutex
         $mutex->forget($event);
+        $this->assertFalse($mutex->exists($event));
+    }
+
+    public function testMutexForgetFromAnotherInstanceReleasesLock(): void
+    {
+        $mutex = new CacheEventMutex();
+        $mutex->useStore('test');
+
+        $event = $this->createEvent('php -v');
+
+        $this->assertTrue($mutex->create($event));
+
+        $other = new CacheEventMutex();
+        $other->useStore('test');
+        $other->forget($event);
+
         $this->assertFalse($mutex->exists($event));
     }
 

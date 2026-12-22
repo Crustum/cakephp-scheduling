@@ -17,6 +17,14 @@ use Crustum\Scheduling\Schedule;
 class SchedulePauseCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule pause';
+    }
+
+    /**
      * Get the description.
      *
      * @return string

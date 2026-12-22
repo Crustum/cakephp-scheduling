@@ -16,6 +16,14 @@ use Crustum\Scheduling\Schedule;
 class ScheduleInterruptCommand extends BaseSchedulerCommand
 {
     /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule interrupt';
+    }
+
+    /**
      * Get the description.
      *
      * @return string
@@ -48,6 +56,12 @@ class ScheduleInterruptCommand extends BaseSchedulerCommand
      */
     public function execute(Arguments $args, ConsoleIo $io): ?int
     {
+        if (!Schedule::$interruptible) {
+            $io->error('Schedule interrupting is currently disabled.');
+
+            return static::CODE_ERROR;
+        }
+
         Schedule::interrupt();
 
         $io->success('Broadcasting schedule interrupt signal.');

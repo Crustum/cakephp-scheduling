@@ -250,6 +250,8 @@ $schedule->command('data import')
 
 By default, overlap locks are released when the process receives `SIGTERM`, `SIGINT`, or `SIGQUIT` via the SignalHandler plugin, so a terminated task does not stay locked forever.
 
+Overlap and single-server locks are held through Cake Lock under the `scheduler_mutex` lock configuration, which the plugin bootstrap registers as a File lock when missing. The File engine only coordinates within one host; define a shared `scheduler_mutex` lock configuration (for example Redis or Memcached) for multi-server deployments. Stuck locks can be force-released with the `schedule clear` command.
+
 ## Single-Server Execution
 
 Ensure tasks run on only one server in multi-server environments:
@@ -317,6 +319,20 @@ $schedule->command('critical task')
         \Cake\Log\Log::error('Critical task failed');
     });
 ```
+
+### Ping Hooks
+
+Ping hooks notify an external monitoring URL at the same lifecycle points. A ping is an HTTP GET sent with the Cake HTTP client (30 second timeout); failures are logged and never change the task outcome:
+
+```php
+$schedule->command('critical task')
+    ->daily()
+    ->pingBefore('https://hc-ping.com/your-uuid/start')
+    ->pingOnSuccess('https://hc-ping.com/your-uuid')
+    ->pingOnFailure('https://hc-ping.com/your-uuid/fail');
+```
+
+`thenPing($url)` pings after the task finishes regardless of the outcome. Each method has a conditional `*If(bool $value, $url)` variant that registers the ping only when the condition is true. Ping hooks also replay through schedule groups like the other lifecycle callbacks.
 
 ## Sub-Minute Tasks
 
@@ -421,20 +437,30 @@ $schedule->command('reports generate')
     ->timezone('Europe/London');
 ```
 
-### Cache Configuration
+### Mutex Lock Configuration
 
-Configure cache store for task overlap prevention:
+Mutexes use Cake Lock under the `scheduler_mutex` lock configuration, which the plugin bootstrap registers as File when missing (single-host only). For multi-server deployments, define a shared lock configuration in your application bootstrap; `useCache()` names the lock configuration both mutexes should use:
 
 ```php
-$schedule->useCache('redis');
+use Cake\Lock\Engine\RedisLockEngine;
+use Cake\Lock\Lock;
+
+Lock::setConfig('scheduler_mutex', [
+    'className' => RedisLockEngine::class,
+    'connection' => 'default',
+]);
+
+$schedule->useCache('scheduler_mutex');
 ```
 
-### Mutex Configuration
+Pause/interrupt control flags are stored separately in the `scheduler` cache configuration (also File by default); point `Scheduling.mutex_store` at a shared cache configuration when those signals must propagate between servers.
 
-Custom mutex implementation for single-server execution:
+Custom mutex implementations can be injected through the `Schedule` constructor arguments (`$eventMutex` / `$schedulingMutex`, implementing `EventMutexInterface` / `SchedulingMutexInterface`):
 
 ```php
-$schedule->useMutex(new \App\Scheduling\CustomMutex());
+$schedule = new \Crustum\Scheduling\Schedule(
+    eventMutex: new \App\Scheduling\CustomMutex(),
+);
 ```
 
 <a name="task-output"></a>
@@ -486,6 +512,15 @@ $schedule->command('emails send')
     ->onFailure(function () {
         // The task failed...
     });
+```
+
+Ping hooks send an HTTP GET to a monitoring URL at the corresponding lifecycle point (`pingBefore`, `thenPing`, `pingOnSuccess`, `pingOnFailure`, plus `*If` conditional variants). Ping failures are logged and do not change the task outcome:
+
+```php
+$schedule->command('emails send')
+    ->daily()
+    ->pingOnSuccess('https://hc-ping.com/your-uuid')
+    ->pingOnFailure('https://hc-ping.com/your-uuid/fail');
 ```
 
 If output is available from your command, you may access it in your `after`, `onSuccess` or `onFailure` hooks by type-hinting a `string` parameter as the `$output` argument of your hook's closure definition:

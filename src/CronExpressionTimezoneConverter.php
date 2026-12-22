@@ -30,7 +30,7 @@ class CronExpressionTimezoneConverter
         $offsetComponents = static::offsetComponents(
             $event,
             $eventTimezone,
-            $timezone
+            $timezone,
         );
 
         if ($offsetComponents === null) {
@@ -58,7 +58,7 @@ class CronExpressionTimezoneConverter
      * @param \DateTimeZone $defaultTimezone The default display timezone
      * @return \DateTimeZone
      */
-    protected static function resolveEventTimezone(Event $event, DateTimeZone $defaultTimezone): DateTimeZone
+    public static function resolveEventTimezone(Event $event, DateTimeZone $defaultTimezone): DateTimeZone
     {
         if ($event->timezone instanceof DateTimeZone) {
             return $event->timezone;
@@ -83,7 +83,7 @@ class CronExpressionTimezoneConverter
     protected static function offsetComponents(
         Event $event,
         DateTimeZone $eventTimezone,
-        DateTimeZone $displayTimezone
+        DateTimeZone $displayTimezone,
     ): ?array {
         try {
             $at = $event->nextRunDate(Chronos::now())->toNative();
@@ -95,13 +95,14 @@ class CronExpressionTimezoneConverter
 
         $totalOffsetMinutes = intdiv(
             $displayTimezone->getOffset($at) - $eventTimezone->getOffset($at),
-            60
+            60,
         );
 
         if (
-            $nextAt instanceof DateTimeImmutable && $totalOffsetMinutes !== intdiv(
+            $nextAt instanceof DateTimeImmutable
+            && $totalOffsetMinutes !== intdiv(
                 $displayTimezone->getOffset($nextAt) - $eventTimezone->getOffset($nextAt),
-                60
+                60,
             )
         ) {
             return null;
@@ -127,7 +128,7 @@ class CronExpressionTimezoneConverter
             $minuteOffset,
             0,
             59,
-            mergeCarries: $daysAreWildcard && static::expand($segments[1], 0, 23) === range(0, 23)
+            mergeCarries: $daysAreWildcard && static::expand($segments[1], 0, 23) === range(0, 23),
         );
 
         if ($minuteGroups === null) {
@@ -142,7 +143,7 @@ class CronExpressionTimezoneConverter
                 $hourOffset + (int)$minuteCarry,
                 0,
                 23,
-                mergeCarries: $daysAreWildcard
+                mergeCarries: $daysAreWildcard,
             );
 
             if ($hourGroups === null) {
@@ -333,7 +334,7 @@ class CronExpressionTimezoneConverter
         int $offset,
         int $min,
         int $max,
-        bool $mergeCarries
+        bool $mergeCarries,
     ): ?array {
         if ($offset === 0) {
             return [0 => $field];
@@ -423,7 +424,7 @@ class CronExpressionTimezoneConverter
 
         foreach ($values as $value) {
             $carry = (int)floor(($value + $offset - $min) / $mod);
-            $groups[$carry][] = $value + $offset - $carry * $mod;
+            $groups[$carry][] = $value + $offset - ($carry * $mod);
         }
 
         foreach ($groups as &$group) {
@@ -447,8 +448,8 @@ class CronExpressionTimezoneConverter
     protected static function shiftWrapped(array $values, int $offset, int $mod, int $min = 0): array
     {
         $shifted = array_values(array_unique(array_map(
-            static fn(int $value): int => (($value + $offset - $min) % $mod + $mod) % $mod + $min,
-            $values
+            static fn(int $value): int => (((($value + $offset - $min) % $mod) + $mod) % $mod) + $min,
+            $values,
         )));
         sort($shifted);
 

@@ -7,6 +7,7 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
+use Exception;
 use Override;
 
 /**
@@ -16,6 +17,14 @@ use Override;
  */
 class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
 {
+    /**
+     * @inheritDoc
+     */
+    public static function defaultName(): string
+    {
+        return 'schedule monitor sync';
+    }
+
     /**
      * @inheritDoc
      */
@@ -33,11 +42,10 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
      */
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
-        $parser
-            ->addOption('keep-old', [
-                'help' => 'Keep existing monitored tasks not in current schedule',
-                'boolean' => true,
-            ])
+        $parser->addOption('keep-old', [
+            'help' => 'Keep existing monitored tasks not in current schedule',
+            'boolean' => true,
+        ])
             ->addOption('dry-run', [
                 'help' => 'Show what would be synced without making changes',
                 'boolean' => true,
@@ -78,12 +86,12 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
                     $result['synced'],
                     $result['created'],
                     $result['updated'],
-                    $result['removed']
+                    $result['removed'],
                 ));
             }
 
             return static::CODE_SUCCESS;
-        } catch (\Exception $exception) {
+        } catch (Exception $exception) {
             $io->error(sprintf('Error syncing schedule: %s', $exception->getMessage()));
 
             return static::CODE_ERROR;

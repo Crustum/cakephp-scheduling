@@ -55,7 +55,7 @@ The main scheduling class that manages all scheduled tasks.
 | `dueEvents()` | Get all events that are due to run |
 | `events()` | Get all events on the schedule |
 | `serverShouldRun(Event $event, DateTimeInterface $time)` | Determine if the server should run the given event |
-| `useCache(string $store)` | Specify the cache store for task coordination |
+| `useCache(string $store)` | Specify the Lock configuration used by both mutexes (default `scheduler_mutex`) |
 | `pause()` | Pause scheduled task processing (cache flag) |
 | `resume()` | Resume scheduled task processing |
 | `interrupt()` | Broadcast an interrupt for the current schedule run |
@@ -160,6 +160,14 @@ Represents a scheduled task event.
 | `then(callable $callback)` | Register a callback to run after the task (alias used by group chaining) |
 | `onSuccess(callable $callback)` | Register a callback to run when the task succeeds |
 | `onFailure(callable $callback)` | Register a callback to run when the task fails |
+| `pingBefore(string $url)` | Ping a monitoring URL before the task runs |
+| `pingBeforeIf(bool $value, string $url)` | Ping before the task runs, only when the condition is true |
+| `thenPing(string $url)` | Ping a monitoring URL after the task finishes |
+| `thenPingIf(bool $value, string $url)` | Ping after the task finishes, only when the condition is true |
+| `pingOnSuccess(string $url)` | Ping a monitoring URL when the task succeeds |
+| `pingOnSuccessIf(bool $value, string $url)` | Ping on success, only when the condition is true |
+| `pingOnFailure(string $url)` | Ping a monitoring URL when the task fails |
+| `pingOnFailureIf(bool $value, string $url)` | Ping on failure, only when the condition is true |
 
 Lifecycle and filter callbacks receive the scheduled `Event` when they type-hint it:
 
@@ -426,5 +434,6 @@ return [
 - `date_format` - Date format for display (default: 'Y-m-d H:i:s')
 - `grace_time_in_minutes` - Default grace time for overdue detection (default: 5)
 - `store_output_in_db` - Whether to store command output in database (default: false)
+- `mutex_store` - Cache configuration for pause/interrupt control flags (default: `scheduler`); mutex locks themselves use the `scheduler_mutex` Lock configuration instead
 
 This API reference reflects the actual implementation of the Scheduling plugin. For usage examples and integration guides, see the [Home](Home.md) and [Integration](Integration.md) documentation.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\Scheduling;
 
 use Cake\Chronos\Chronos;
+use DateTimeZone;
 use InvalidArgumentException;
 
 /**
@@ -271,7 +272,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $offset The offset
      * @return $this
      */
-    public function hourlyAt($offset)
+    public function hourlyAt(array|string|int $offset)
     {
         return $this->hourBasedSchedule($offset, '*');
     }
@@ -282,7 +283,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $offset The offset
      * @return $this
      */
-    public function everyOddHour($offset = 0)
+    public function everyOddHour(array|string|int $offset = 0)
     {
         return $this->hourBasedSchedule($offset, '1-23/2');
     }
@@ -293,7 +294,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $offset The offset
      * @return $this
      */
-    public function everyTwoHours($offset = 0)
+    public function everyTwoHours(array|string|int $offset = 0)
     {
         return $this->hourBasedSchedule($offset, '*/2');
     }
@@ -304,7 +305,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $offset The offset
      * @return $this
      */
-    public function everyThreeHours($offset = 0)
+    public function everyThreeHours(array|string|int $offset = 0)
     {
         return $this->hourBasedSchedule($offset, '*/3');
     }
@@ -315,7 +316,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $offset The offset
      * @return $this
      */
-    public function everyFourHours($offset = 0)
+    public function everyFourHours(array|string|int $offset = 0)
     {
         return $this->hourBasedSchedule($offset, '*/4');
     }
@@ -326,7 +327,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $offset The offset
      * @return $this
      */
-    public function everySixHours($offset = 0)
+    public function everySixHours(array|string|int $offset = 0)
     {
         return $this->hourBasedSchedule($offset, '*/6');
     }
@@ -364,7 +365,7 @@ trait ManageFrequenciesTrait
 
         return $this->hourBasedSchedule(
             count($segments) >= 2 ? (int)$segments[1] : '0',
-            (int)$segments[0]
+            (int)$segments[0],
         );
     }
 
@@ -402,7 +403,7 @@ trait ManageFrequenciesTrait
      * @param array<int>|string|int $hours The hours
      * @return $this
      */
-    protected function hourBasedSchedule($minutes, $hours)
+    protected function hourBasedSchedule(array|string|int $minutes, array|string|int $hours)
     {
         $minutes = is_array($minutes) ? implode(',', $minutes) : (string)$minutes;
         $hours = is_array($hours) ? implode(',', $hours) : (string)$hours;
@@ -520,7 +521,7 @@ trait ManageFrequenciesTrait
      * @param string $time The time
      * @return $this
      */
-    public function weeklyOn($dayOfWeek, string $time = '0:0')
+    public function weeklyOn(array|int $dayOfWeek, string $time = '0:0')
     {
         $this->dailyAt($time);
 
@@ -654,11 +655,11 @@ trait ManageFrequenciesTrait
      * Schedule the event to run yearly on a given month, day, and time.
      *
      * @param int $month The month
-     * @param int|string $dayOfMonth The day of month
+     * @param string|int $dayOfMonth The day of month
      * @param string $time The time
      * @return $this
      */
-    public function yearlyOn(int $month = 1, $dayOfMonth = 1, string $time = '0:0')
+    public function yearlyOn(int $month = 1, int|string $dayOfMonth = 1, string $time = '0:0')
     {
         $this->dailyAt($time);
 
@@ -669,10 +670,10 @@ trait ManageFrequenciesTrait
     /**
      * Set the days of the week the command should run on.
      *
-     * @param array<int>|int|string $days The days
+     * @param array<int>|string|int $days The days
      * @return $this
      */
-    public function days($days)
+    public function days(array|int|string $days)
     {
         $days = is_array($days) ? $days : func_get_args();
 
@@ -685,7 +686,7 @@ trait ManageFrequenciesTrait
      * @param \DateTimeZone|string $timezone The timezone
      * @return $this
      */
-    public function timezone($timezone)
+    public function timezone(DateTimeZone|string $timezone)
     {
         $this->timezone = $timezone;
 
@@ -699,7 +700,7 @@ trait ManageFrequenciesTrait
      * @param string|int $value The value
      * @return $this
      */
-    protected function spliceIntoPosition(int $position, $value)
+    protected function spliceIntoPosition(int $position, string|int $value)
     {
         $segments = preg_split("/\s+/", $this->expression);
 

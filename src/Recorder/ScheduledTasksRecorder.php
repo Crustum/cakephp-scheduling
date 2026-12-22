@@ -8,6 +8,7 @@ use Cake\ORM\TableRegistry;
 use Crustum\Rhythm\Event\SharedBeat;
 use Crustum\Rhythm\Recorder\BaseRecorder;
 use Crustum\Rhythm\Recorder\Trait\ThrottlingTrait;
+use Exception;
 
 /**
  * Scheduled Tasks Recorder
@@ -55,7 +56,9 @@ class ScheduledTasksRecorder extends BaseRecorder implements EventListenerInterf
 
             try {
                 /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $monitoredTasksTable */
-                $monitoredTasksTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+                $monitoredTasksTable = TableRegistry::getTableLocator()->get(
+                    'Crustum/Scheduling.MonitoredScheduledTasks',
+                );
                 $stats = $monitoredTasksTable->getStatistics();
                 $taskDetails = $monitoredTasksTable->getAllTasksStatusInfo();
                 $this->rhythm->set(
@@ -69,16 +72,16 @@ class ScheduledTasksRecorder extends BaseRecorder implements EventListenerInterf
                         'overdue' => $stats['overdue'],
                         'timestamp' => $timestamp,
                     ], JSON_THROW_ON_ERROR),
-                    $timestamp
+                    $timestamp,
                 );
 
                 $this->rhythm->set(
                     'scheduled_tasks',
                     'details',
                     json_encode($taskDetails, JSON_THROW_ON_ERROR),
-                    $timestamp
+                    $timestamp,
                 );
-            } catch (\Exception $exception) {
+            } catch (Exception $exception) {
                 debug('ScheduledTasksRecorder error: ' . $exception->getMessage());
             }
         });

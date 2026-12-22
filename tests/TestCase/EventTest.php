@@ -7,6 +7,7 @@ use Cake\Chronos\Chronos;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Event;
+use Crustum\Scheduling\EventMutexInterface;
 
 class EventTest extends TestCase
 {
@@ -112,7 +113,7 @@ class EventTest extends TestCase
 
     public function testMutexPreventsOverlappingExecution(): void
     {
-        $mutex = $this->createMock(\Crustum\Scheduling\EventMutexInterface::class);
+        $mutex = $this->createMock(EventMutexInterface::class);
         $mutex->expects($this->once())->method('create')->willReturn(false);
 
         $event = new Event($mutex, 'php -v');
@@ -405,5 +406,114 @@ class EventTest extends TestCase
         $event->callAfterCallbacks();
 
         $this->assertTrue($called);
+    }
+
+    public function testPingBeforePingsBeforeCallbacks(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->pingBefore('https://example.com/before');
+
+        $event->callBeforeCallbacks();
+
+        $this->assertSame(['https://example.com/before'], $event->pinged);
+    }
+
+    public function testThenPingPingsAfterCallbacksRegardlessOfExitCode(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->exitCode = 1;
+        $event->thenPing('https://example.com/then');
+
+        $event->callAfterCallbacks();
+
+        $this->assertSame(['https://example.com/then'], $event->pinged);
+    }
+
+    public function testPingOnSuccessPingsOnlyOnSuccess(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->exitCode = 0;
+        $event->pingOnSuccess('https://example.com/success');
+        $event->callAfterCallbacks();
+
+        $failed = new PingRecordingEvent();
+        $failed->exitCode = 1;
+        $failed->pingOnSuccess('https://example.com/success');
+        $failed->callAfterCallbacks();
+
+        $this->assertSame(['https://example.com/success'], $event->pinged);
+        $this->assertSame([], $failed->pinged);
+    }
+
+    public function testPingOnFailurePingsOnlyOnFailure(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->exitCode = 1;
+        $event->pingOnFailure('https://example.com/failure');
+        $event->callAfterCallbacks();
+
+        $succeeded = new PingRecordingEvent();
+        $succeeded->exitCode = 0;
+        $succeeded->pingOnFailure('https://example.com/failure');
+        $succeeded->callAfterCallbacks();
+
+        $this->assertSame(['https://example.com/failure'], $event->pinged);
+        $this->assertSame([], $succeeded->pinged);
+    }
+
+    public function testPingConditionalVariantsRespectTheCondition(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->exitCode = 0;
+        $event->pingBeforeIf(false, 'https://example.com/before-if');
+        $event->pingOnSuccessIf(false, 'https://example.com/success-if');
+        $event->pingOnFailureIf(false, 'https://example.com/failure-if');
+        $event->thenPingIf(true, 'https://example.com/then-if');
+
+        $event->callBeforeCallbacks();
+        $event->callAfterCallbacks();
+
+        $this->assertSame(['https://example.com/then-if'], $event->pinged);
+    }
+
+    public function testPingFailureDoesNotPropagate(): void
+    {
+        $event = new PingRecordingEvent();
+        $event->failPings = true;
+        $event->pingBefore('https://example.com/before');
+
+        $event->callBeforeCallbacks();
+
+        $this->assertSame(['https://example.com/before'], $event->pinged);
+    }
+
+    public function testPingHttpErrorDoesNotPreventThenCallbacks(): void
+    {
+        $adapter = new PingStubAdapter(500);
+        $event = new PingAdapterEvent($adapter);
+        $thenCalled = false;
+        $event->pingBefore('https://example.com/before')
+            ->then(function () use (&$thenCalled): void {
+                $thenCalled = true;
+            });
+
+        $event->callBeforeCallbacks();
+        $event->callAfterCallbacks();
+
+        $this->assertTrue($thenCalled);
+        $this->assertSame('GET', $adapter->request?->getMethod());
+        $this->assertSame('https://example.com/before', (string)$adapter->request?->getUri());
+        $this->assertSame(30, $adapter->options['timeout'] ?? null);
+    }
+
+    public function testPingTransportFailureDoesNotPropagate(): void
+    {
+        $adapter = new PingStubAdapter(200, true);
+        $event = new PingAdapterEvent($adapter);
+        $event->pingBefore('https://example.com/before');
+
+        $event->callBeforeCallbacks();
+
+        $this->assertSame('https://example.com/before', (string)$adapter->request?->getUri());
     }
 }
