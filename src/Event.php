@@ -376,7 +376,7 @@ class Event
      */
     public function buildCommand(): string
     {
-        return new CommandBuilder()->buildCommand($this);
+        return (new CommandBuilder())->buildCommand($this);
     }
 
     /**
@@ -430,7 +430,7 @@ class Event
             $date = $date->setTimezone($this->timezone);
         }
 
-        return new CronExpression($this->expression)->isDue($date->toDateTimeString());
+        return (new CronExpression($this->expression))->isDue($date->toDateTimeString());
     }
 
     /**
@@ -707,7 +707,7 @@ class Event
         $timezone = $this->timezone instanceof DateTimeZone ? $this->timezone->getName() : $this->timezone;
 
         return Chronos::instance(
-            new CronExpression($this->getExpression())
+            (new CronExpression($this->getExpression()))
                 ->getNextRunDate($currentTime, $nth, $allowCurrentDate, $timezone),
         );
     }
