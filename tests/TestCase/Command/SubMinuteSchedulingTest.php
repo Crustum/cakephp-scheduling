@@ -38,6 +38,7 @@ class SubMinuteSchedulingTest extends TestCase
     protected function tearDown(): void
     {
         Chronos::setTestNow();
+        Schedule::setMaintenanceCallback(null);
         Schedule::resume();
         Schedule::clearInterruptSignal();
         parent::tearDown();
@@ -260,12 +261,60 @@ class SubMinuteSchedulingTest extends TestCase
 
     public function testSubMinuteEventsStopOnceMaintenanceModeIsEnabled(): void
     {
-        $this->markTestSkipped('Maintenance mode is not implemented for the Cake scheduler yet.');
+        $runs = 0;
+        $schedule = new Schedule();
+        $schedule->call(function () use (&$runs): void {
+            $runs++;
+        })->everySecond();
+
+        $startedAt = Chronos::now()->setTime(
+            (int)Chronos::now()->format('H'),
+            (int)Chronos::now()->format('i'),
+            0,
+            0,
+        );
+        Schedule::setMaintenanceCallback(
+            fn(): bool => $this->elapsedSeconds($startedAt) >= 30 && $this->elapsedSeconds($startedAt) < 40,
+        );
+
+        try {
+            $stub = $this->runSchedule($schedule, null, $startedAt);
+
+            $this->assertExitSuccess();
+            $this->assertSame(600, $stub->sleepTicks);
+            $this->assertSame(30, $runs);
+        } finally {
+            Schedule::setMaintenanceCallback(null);
+        }
     }
 
     public function testSubMinuteEventsCanRunInMaintenanceMode(): void
     {
-        $this->markTestSkipped('Maintenance mode is not implemented for the Cake scheduler yet.');
+        $runs = 0;
+        $schedule = new Schedule();
+        $schedule->call(function () use (&$runs): void {
+            $runs++;
+        })->everySecond()->evenInMaintenanceMode();
+
+        $startedAt = Chronos::now()->setTime(
+            (int)Chronos::now()->format('H'),
+            (int)Chronos::now()->format('i'),
+            0,
+            0,
+        );
+        Schedule::setMaintenanceCallback(
+            fn(): bool => $this->elapsedSeconds($startedAt) >= 30,
+        );
+
+        try {
+            $stub = $this->runSchedule($schedule, null, $startedAt);
+
+            $this->assertExitSuccess();
+            $this->assertSame(600, $stub->sleepTicks);
+            $this->assertSame(60, $runs);
+        } finally {
+            Schedule::setMaintenanceCallback(null);
+        }
     }
 
     protected function elapsedSeconds(Chronos $startedAt): int

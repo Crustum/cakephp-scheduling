@@ -233,6 +233,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
     protected function repeatEvents(array $events, ConsoleIo $io, bool $verbose, Chronos $startedAt): bool
     {
         $hasError = false;
+        $hasEnteredMaintenanceMode = false;
         $endOfMinute = $startedAt->setTime(
             (int)$startedAt->hour,
             (int)$startedAt->minute,
@@ -265,6 +266,12 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
                 if (Chronos::now()->greaterThan($endOfMinute)) {
                     return $hasError;
+                }
+
+                $hasEnteredMaintenanceMode = $hasEnteredMaintenanceMode || Schedule::isInMaintenanceMode();
+
+                if ($hasEnteredMaintenanceMode && !$event->runsInMaintenanceMode()) {
+                    continue;
                 }
 
                 if ($paused && !$event->runsWhenPaused()) {

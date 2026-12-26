@@ -107,6 +107,13 @@ class Schedule
     public static bool $interruptible = true;
 
     /**
+     * The callback reporting whether maintenance mode is currently active.
+     *
+     * @var \Closure|null
+     */
+    protected static ?Closure $maintenanceCallback = null;
+
+    /**
      * Indicates if every event should only run on one server for each cron expression.
      *
      * @var bool
@@ -360,6 +367,37 @@ class Schedule
         }
 
         return $this->events;
+    }
+
+    /**
+     * Configure the callback reporting whether maintenance mode is active.
+     *
+     * The callback receives no arguments and returns true while the
+     * application is in maintenance mode. It may consult any host-owned
+     * signal (a cache flag, a lock file, a database row, ...); keep it
+     * cheap, as it is evaluated for every due check. Passing null (the
+     * default) disables maintenance mode entirely.
+     *
+     * @param callable|null $callback The maintenance callback, or null to disable
+     * @return void
+     */
+    public static function setMaintenanceCallback(?callable $callback): void
+    {
+        static::$maintenanceCallback = $callback === null ? null : Closure::fromCallable($callback);
+    }
+
+    /**
+     * Determine whether maintenance mode is currently active.
+     *
+     * @return bool True when a maintenance callback is configured and reports active
+     */
+    public static function isInMaintenanceMode(): bool
+    {
+        if (static::$maintenanceCallback === null) {
+            return false;
+        }
+
+        return (bool)(static::$maintenanceCallback)();
     }
 
     /**

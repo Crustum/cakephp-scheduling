@@ -488,7 +488,15 @@ class Event
      */
     public function isDue(): bool
     {
-        return $this->expressionPasses();
+        if (!$this->expressionPasses()) {
+            return false;
+        }
+
+        if (Schedule::isInMaintenanceMode() && !$this->runsInMaintenanceMode()) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

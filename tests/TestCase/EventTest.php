@@ -11,6 +11,7 @@ use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\EventMutexInterface;
+use Crustum\Scheduling\Schedule;
 use Stringable;
 
 class EventTest extends TestCase
@@ -579,6 +580,32 @@ class EventTest extends TestCase
             $this->assertNotSame($event->getDefaultOutput(), $event->output);
         } finally {
             Configure::write('Scheduling.store_output_in_db', $previous);
+        }
+    }
+
+    public function testMaintenanceCallbackGatesDueEvents(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->everyMinute();
+
+        try {
+            $this->assertTrue($event->isDue());
+
+            Schedule::setMaintenanceCallback(static fn(): bool => true);
+            $this->assertFalse($event->isDue());
+
+            $event->evenInMaintenanceMode();
+            $this->assertTrue($event->isDue());
+
+            Schedule::setMaintenanceCallback(static fn(): bool => false);
+            $plain = $this->createEvent('php -v');
+            $plain->everyMinute();
+            $this->assertTrue($plain->isDue());
+
+            Schedule::setMaintenanceCallback(null);
+            $this->assertTrue($plain->isDue());
+        } finally {
+            Schedule::setMaintenanceCallback(null);
         }
     }
 
