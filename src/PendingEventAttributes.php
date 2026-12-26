@@ -61,7 +61,7 @@ class PendingEventAttributes
      *
      * @var array<int, array{0: string, 1: array<mixed>}>
      */
-    protected array $macros = [];
+    protected array $deferredCalls = [];
 
     /**
      * Create a new pending event attributes instance.
@@ -99,7 +99,7 @@ class PendingEventAttributes
      */
     public function sendOutputTo(string $location, bool $append = false)
     {
-        $this->macros[] = ['sendOutputTo', [$location, $append]];
+        $this->deferredCalls[] = ['sendOutputTo', [$location, $append]];
 
         return $this;
     }
@@ -112,7 +112,7 @@ class PendingEventAttributes
      */
     public function appendOutputTo(string $location)
     {
-        $this->macros[] = ['appendOutputTo', [$location]];
+        $this->deferredCalls[] = ['appendOutputTo', [$location]];
 
         return $this;
     }
@@ -126,7 +126,7 @@ class PendingEventAttributes
      */
     public function emailOutputTo(string|array $addresses, bool $onlyIfOutputExists = true)
     {
-        $this->macros[] = ['emailOutputTo', [$addresses, $onlyIfOutputExists]];
+        $this->deferredCalls[] = ['emailOutputTo', [$addresses, $onlyIfOutputExists]];
 
         return $this;
     }
@@ -139,7 +139,7 @@ class PendingEventAttributes
      */
     public function emailWrittenOutputTo(string|array $addresses)
     {
-        $this->macros[] = ['emailOutputTo', [$addresses, true]];
+        $this->deferredCalls[] = ['emailOutputTo', [$addresses, true]];
 
         return $this;
     }
@@ -152,7 +152,7 @@ class PendingEventAttributes
      */
     public function emailOutputOnFailure(string|array $addresses)
     {
-        $this->macros[] = ['emailOutputOnFailure', [$addresses]];
+        $this->deferredCalls[] = ['emailOutputOnFailure', [$addresses]];
 
         return $this;
     }
@@ -240,7 +240,7 @@ class PendingEventAttributes
             $event->storeOutputInDb();
         }
 
-        foreach ($this->macros as [$method, $parameters]) {
+        foreach ($this->deferredCalls as [$method, $parameters]) {
             $event->{$method}(...$parameters);
         }
     }
@@ -255,7 +255,7 @@ class PendingEventAttributes
     public function __call(string $method, array $parameters): mixed
     {
         if (in_array($method, static::DEFERRED_EVENT_METHODS, true)) {
-            $this->macros[] = [$method, $parameters];
+            $this->deferredCalls[] = [$method, $parameters];
 
             return $this;
         }

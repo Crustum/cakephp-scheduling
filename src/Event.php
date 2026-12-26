@@ -448,15 +448,17 @@ class Event
     }
 
     /**
-     * Resolve the arguments for a callback.
+     * Build the arguments for a callback invocation.
      *
-     * Output callbacks receive the captured output, then this event.
-     * Closures receive this event; positional parameters are not forwarded to closures.
+     * Closures receive this event as the first argument (output-aware
+     * callbacks receive the captured output first and the event second);
+     * closures that declare no parameters simply ignore the extra
+     * arguments. Other callables receive the supplied parameters as-is.
      *
      * @param callable $callback The callback
      * @param array<string|int, mixed> $parameters Supplied parameters by name or position
-     * @param \Stringable|null $output Captured output for output-aware callbacks
-     * @return array<int, mixed> The resolved positional arguments
+     * @param \Stringable|null $output The captured output, when provided
+     * @return array<int, mixed> The positional arguments
      */
     protected function callbackArguments(callable $callback, array $parameters = [], ?Stringable $output = null): array
     {

@@ -507,6 +507,27 @@ class EventTest extends TestCase
         $this->assertSame($event, $received);
     }
 
+    public function testThenWithOutputReceivesCapturedOutput(): void
+    {
+        $event = $this->createEvent(PHP_BINARY . ' -v');
+        $received = null;
+        $event->thenWithOutput(function (Stringable $output) use (&$received): void {
+            $received = (string)$output;
+        });
+
+        try {
+            $event->run();
+
+            $this->assertNotNull($received);
+            $this->assertStringContainsString('PHP', $received);
+            $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        } finally {
+            if (is_file($event->output)) {
+                unlink($event->output);
+            }
+        }
+    }
+
     public function testOnFailureWithOutputNotCalledOnSuccess(): void
     {
         $event = $this->createEvent(PHP_BINARY . ' -v');

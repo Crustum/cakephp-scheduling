@@ -92,6 +92,33 @@ class CallbackEventTest extends TestCase
         $this->assertSame(1, $event->exitCode);
     }
 
+    public function testCallbackReceivesEventByType(): void
+    {
+        $schedule = new Schedule();
+
+        $receivedEvent = null;
+        $event = $schedule->call(function (CallbackEvent $callbackEvent) use (&$receivedEvent): void {
+            $receivedEvent = $callbackEvent;
+        });
+
+        $event->run();
+
+        $this->assertSame($event, $receivedEvent);
+    }
+
+    public function testBeforeCallbackReceivesEventByType(): void
+    {
+        $received = null;
+        $event = new CallbackEvent($this->mutex, fn(): null => null);
+        $event->before(function (CallbackEvent $scheduled) use (&$received): void {
+            $received = $scheduled;
+        });
+
+        $event->run();
+
+        $this->assertSame($event, $received);
+    }
+
     public function testConstructorWithParameters(): void
     {
         $callback = fn($a, $b): float|int|array => $a + $b;
