@@ -940,15 +940,38 @@ class Event
      */
     public function mutexName(): string
     {
-        if ($this->mutexNameResolver !== null) {
-            $resolver = $this->mutexNameResolver;
-            $name = $resolver instanceof Closure ? $resolver($this) : call_user_func($resolver, $this);
-
-            return (string)$name;
+        $customName = $this->resolveCustomMutexName();
+        if ($customName !== null) {
+            return $customName;
         }
 
         return 'schedule-'
             . sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
+    }
+
+    /**
+     * Resolve the mutex name from the custom resolver, when one is set.
+     *
+     * A closure resolver receives the event; a string resolver is called
+     * when it names a function and used as a literal name otherwise.
+     *
+     * @return string|null The custom mutex name, or null when no resolver is set
+     */
+    protected function resolveCustomMutexName(): ?string
+    {
+        if ($this->mutexNameResolver === null) {
+            return null;
+        }
+
+        if ($this->mutexNameResolver instanceof Closure) {
+            return (string)($this->mutexNameResolver)($this);
+        }
+
+        if (is_callable($this->mutexNameResolver)) {
+            return (string)call_user_func($this->mutexNameResolver, $this);
+        }
+
+        return $this->mutexNameResolver;
     }
 
     /**

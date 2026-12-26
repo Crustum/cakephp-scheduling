@@ -203,7 +203,9 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
      */
     protected function createRunProcess(string $command): Process
     {
-        return Process::fromShellCommandline($command, defined('ROOT') ? ROOT : getcwd());
+        $cwd = defined('ROOT') ? ROOT : getcwd();
+
+        return Process::fromShellCommandline($command, $cwd !== false ? $cwd : null);
     }
 
     /**

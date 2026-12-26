@@ -154,7 +154,7 @@ class MonitoredScheduledTasksTable extends Table
      * distributing them into a single OR would lose tasks that restarted
      * after a successful finish (their failure timestamp is still NULL).
      *
-     * @return array<string, mixed>
+     * @return array<int|string, mixed>
      */
     protected function runningConditions(): array
     {

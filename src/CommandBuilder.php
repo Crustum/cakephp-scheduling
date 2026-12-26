@@ -116,7 +116,8 @@ class CommandBuilder
             $escapedArgument = '';
             $quote = false;
 
-            foreach (preg_split('/(")/', $argument, -1, PREG_SPLIT_NO_EMPTY | PREG_SPLIT_DELIM_CAPTURE) as $part) {
+            $parts = preg_split('/(")/', $argument, -1, PREG_SPLIT_NO_EMPTY | PREG_SPLIT_DELIM_CAPTURE) ?: [];
+            foreach ($parts as $part) {
                 if ($part === '"') {
                     $escapedArgument .= '\\"';
                 } elseif (strlen($part) > 2 && $part[0] === '%' && str_ends_with($part, '%')) {

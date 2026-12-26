@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
-use Closure;
 use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
@@ -216,11 +215,9 @@ class CallbackEvent extends Event
      */
     public function mutexName(): string
     {
-        if ($this->mutexNameResolver !== null) {
-            $resolver = $this->mutexNameResolver;
-            $name = $resolver instanceof Closure ? $resolver($this) : call_user_func($resolver, $this);
-
-            return (string)$name;
+        $customName = $this->resolveCustomMutexName();
+        if ($customName !== null) {
+            return $customName;
         }
 
         return 'schedule-' . sha1($this->description ?? '');
