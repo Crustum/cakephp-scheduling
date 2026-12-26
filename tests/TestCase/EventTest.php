@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Test\TestCase;
 
 use Cake\Chronos\Chronos;
+use Cake\Core\Configure;
 use Cake\Event\EventManager;
 use Cake\Mailer\Mailer;
 use Cake\TestSuite\TestCase;
@@ -563,6 +564,21 @@ class EventTest extends TestCase
             if (is_file($event->output)) {
                 unlink($event->output);
             }
+        }
+    }
+
+    public function testGlobalStoreOutputConfigEnablesCapture(): void
+    {
+        $previous = Configure::read('Scheduling.store_output_in_db');
+        Configure::write('Scheduling.store_output_in_db', true);
+
+        try {
+            $event = $this->createEvent(PHP_BINARY . ' -v');
+
+            $this->assertTrue($event->shouldStoreOutputInDb());
+            $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        } finally {
+            Configure::write('Scheduling.store_output_in_db', $previous);
         }
     }
 

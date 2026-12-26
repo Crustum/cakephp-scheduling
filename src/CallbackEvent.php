@@ -71,6 +71,8 @@ class CallbackEvent extends Event
         $this->callback = $callback;
         $this->parameters = $parameters;
         $this->timezone = $timezone === null ? null : $this->normalizeTimezone($timezone);
+
+        $this->applyStoreOutputConfig();
     }
 
     /**

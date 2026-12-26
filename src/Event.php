@@ -150,6 +150,8 @@ class Event
         $this->timezone = $timezone === null ? null : $this->normalizeTimezone($timezone);
 
         $this->output = $this->getDefaultOutput();
+
+        $this->applyStoreOutputConfig();
     }
 
     /**

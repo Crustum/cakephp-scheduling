@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use Cake\Core\Configure;
 use Closure;
 use DateTimeZone;
 
@@ -441,6 +442,19 @@ trait ManageAttributesTrait
         }
 
         return $this;
+    }
+
+    /**
+     * Apply the global store-output configuration, when enabled.
+     *
+     * @return void
+     */
+    protected function applyStoreOutputConfig(): void
+    {
+        if ((bool)Configure::read('Scheduling.store_output_in_db', false)) {
+            $this->storeOutputInDb = true;
+            $this->ensureOutputIsBeingCaptured();
+        }
     }
 
     /**

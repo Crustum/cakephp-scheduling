@@ -305,32 +305,6 @@ class MonitoredScheduledTasksTable extends Table
     }
 
     /**
-     * Mark a task as started.
-     *
-     * @param string $name The task name
-     * @param array<string, mixed> $meta The metadata
-     * @return \Crustum\Scheduling\Model\Entity\MonitoredScheduledTask|null
-     */
-    public function markAsStarted(string $name, array $meta = []): ?MonitoredScheduledTask
-    {
-        $task = $this->getByName($name);
-        if (!$task instanceof MonitoredScheduledTask) {
-            return null;
-        }
-
-        $task->set('last_started', DateTime::now());
-        $this->saveOrFail($task);
-
-        $this->MonitoredScheduledTaskLogItems->createLogItem(
-            $task->get('id'),
-            MonitoredScheduledTaskLogItem::TYPE_STARTING,
-            $meta,
-        );
-
-        return $task;
-    }
-
-    /**
      * Get task statistics.
      *
      * @return array<string, mixed>
@@ -484,23 +458,6 @@ class MonitoredScheduledTasksTable extends Table
         $format ??= Configure::read('Scheduling.date_format', 'Y-m-d H:i:s');
 
         return $datetime->format($format);
-    }
-
-    /**
-     * Clean up old log items.
-     *
-     * @param int|null $days The number of days to keep (uses config if null)
-     * @return int The number of deleted items
-     */
-    public function cleanupOldLogItems(?int $days = null): int
-    {
-        $days ??= Configure::read('Scheduling.delete_log_items_older_than_days', 30);
-
-        $cutoffDate = DateTime::now()->subDays($days);
-
-        return $this->MonitoredScheduledTaskLogItems->deleteAll([
-            'created <' => $cutoffDate,
-        ]);
     }
 
     /**
