@@ -48,6 +48,16 @@ class EventTest extends TestCase
         $this->assertStringContainsString('C:\\temp\\test.log', $command);
     }
 
+    public function testStoreOutputInDbEnsuresOutputCapture(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->storeOutputInDb();
+
+        $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        $this->assertStringContainsString('schedule-', $event->output);
+        $this->assertStringEndsWith('.log', $event->output);
+    }
+
     public function testBuildCommandWithAppendOutputUnix(): void
     {
         if (DIRECTORY_SEPARATOR === '\\') {

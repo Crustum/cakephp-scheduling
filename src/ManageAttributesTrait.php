@@ -359,7 +359,31 @@ trait ManageAttributesTrait
     {
         $this->storeOutputInDb = $store;
 
+        if ($store) {
+            $this->ensureOutputIsBeingCaptured();
+        }
+
         return $this;
+    }
+
+    /**
+     * Redirect output to a log file when it is still at the default location.
+     *
+     * @return void
+     */
+    protected function ensureOutputIsBeingCaptured(): void
+    {
+        if (!method_exists($this, 'mutexName')) {
+            return;
+        }
+
+        $defaultOutput = method_exists($this, 'getDefaultOutput') ? $this->getDefaultOutput() : null;
+        $output = $this->output ?? $defaultOutput;
+
+        if ($output === $defaultOutput) {
+            $logDirectory = defined('LOGS') ? LOGS : TMP;
+            $this->output = $logDirectory . 'schedule-' . sha1($this->mutexName()) . '.log';
+        }
     }
 
     /**
