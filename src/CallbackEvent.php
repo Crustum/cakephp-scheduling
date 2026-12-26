@@ -72,6 +72,16 @@ class CallbackEvent extends Event
     }
 
     /**
+     * Get the callback.
+     *
+     * @return mixed The callback
+     */
+    public function getCallback(): mixed
+    {
+        return $this->callback;
+    }
+
+    /**
      * Run the callback event.
      *
      * @return void
