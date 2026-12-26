@@ -174,6 +174,8 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             $event->run();
             $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
 
+            $this->dispatchSchedulerEvent(new ScheduledTaskFinished($this, $event, $runtime));
+
             if (
                 !$event->runInBackground
                 && !$event->skippedBecauseOverlapping
@@ -196,7 +198,6 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 return false;
             }
 
-            $this->dispatchSchedulerEvent(new ScheduledTaskFinished($this, $event, $runtime));
             if ($verbose) {
                 if ($event->skippedBecauseOverlapping) {
                     $io->info(sprintf('Skipped scheduled command due to overlapping: %s', $summary));
@@ -312,7 +313,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
             }
 
-            usleep(100_000);
+            $this->sleep();
         }
 
         if ($verbose) {
@@ -320,5 +321,15 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         }
 
         return $hasError;
+    }
+
+    /**
+     * Sleep briefly between repeat loop polls.
+     *
+     * @return void
+     */
+    protected function sleep(): void
+    {
+        usleep(100_000);
     }
 }

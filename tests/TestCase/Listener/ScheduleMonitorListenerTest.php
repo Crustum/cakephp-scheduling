@@ -101,7 +101,7 @@ class ScheduleMonitorListenerTest extends TestCase
         $this->assertNotNull($updatedTask->get('last_finished'));
     }
 
-    public function testAfterTaskRecordsRealExitCode(): void
+    public function testNonZeroExitIsRecordedOnceAsFailed(): void
     {
         $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
         $taskName = 'test-exit-code-' . uniqid();
@@ -120,18 +120,24 @@ class ScheduleMonitorListenerTest extends TestCase
         $scheduledEvent->exitCode = 7;
 
         $command = $this->createStub(BaseSchedulerCommand::class);
-        $event = new ScheduledTaskFinished($command, $scheduledEvent, 1.5);
+        $this->eventManager->dispatch(new ScheduledTaskFinished($command, $scheduledEvent, 1.5));
+        $this->eventManager->dispatch(
+            new ScheduledTaskFailed($command, $scheduledEvent, new Exception('failed', 7), 1.5),
+        );
 
-        $this->eventManager->dispatch($event);
+        $updatedTask = $table->getByName($taskName);
+        $this->assertNotNull($updatedTask);
+        $this->assertNotNull($updatedTask->get('last_failed'));
+        $this->assertNull($updatedTask->get('last_finished'));
 
         $logTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTaskLogItems');
-        $logItem = $logTable->find()
+        $logItems = $logTable->find()
             ->where(['monitored_scheduled_task_id' => $task->get('id')])
-            ->orderByDesc('created')
-            ->first();
+            ->toArray();
 
-        $this->assertNotNull($logItem);
-        $meta = $logItem->get('meta');
+        $this->assertCount(1, $logItems);
+        $this->assertSame('failed', $logItems[0]->get('type'));
+        $meta = $logItems[0]->get('meta');
         $this->assertSame(7, $meta['exit_code']);
     }
 

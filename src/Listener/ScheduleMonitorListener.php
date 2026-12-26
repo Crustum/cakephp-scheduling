@@ -76,6 +76,10 @@ class ScheduleMonitorListener implements EventListenerInterface
             return;
         }
 
+        if (($task->exitCode ?? 0) !== 0) {
+            return;
+        }
+
         $taskName = $this->getTaskName($task);
 
         if (!$taskName) {
