@@ -56,6 +56,11 @@ class ScheduleListCommand extends BaseSchedulerCommand
                 'help' => 'Output the scheduled events as JSON',
                 'boolean' => true,
                 'default' => false,
+            ])
+            ->addOption('next', [
+                'help' => 'Sort the listed tasks by their next due date',
+                'boolean' => true,
+                'default' => false,
             ]);
 
         return $parser;
@@ -83,6 +88,13 @@ class ScheduleListCommand extends BaseSchedulerCommand
             $io->info('No scheduled events are defined.');
 
             return static::CODE_SUCCESS;
+        }
+
+        if ((bool)$args->getOption('next')) {
+            usort(
+                $events,
+                static fn(Event $a, Event $b): int => $a->nextRunDate() <=> $b->nextRunDate(),
+            );
         }
 
         $displayTimezone = $this->resolveDisplayTimezone($args);

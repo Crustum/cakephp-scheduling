@@ -54,6 +54,31 @@ class ScheduleListCommandTest extends TestCase
         $this->assertOutputContains('echo "hourly"');
     }
 
+    public function testListSortsByNextRunWithNextOption(): void
+    {
+        Chronos::setTestNow('2026-01-15 12:00:00');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('echo "later"')->dailyAt('01:00');
+            $schedule->command('echo "sooner"')->dailyAt('13:00');
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule list --next');
+
+            $this->assertExitSuccess();
+            $output = $this->_out->output();
+            $soonerPosition = strpos($output, 'sooner');
+            $laterPosition = strpos($output, 'later');
+            $this->assertNotFalse($soonerPosition);
+            $this->assertNotFalse($laterPosition);
+            $this->assertLessThan($laterPosition, $soonerPosition);
+        } finally {
+            Chronos::setTestNow();
+        }
+    }
+
     public function testListWithVerboseOutput(): void
     {
         $schedule = new Schedule();
