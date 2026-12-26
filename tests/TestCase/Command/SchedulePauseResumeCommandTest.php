@@ -7,6 +7,7 @@ use Cake\Cache\Cache;
 use Cake\Chronos\Chronos;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
+use Cake\Event\EventManager;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\Schedule;
 use TestApp\Application;
@@ -51,6 +52,33 @@ class SchedulePauseResumeCommandTest extends TestCase
         $this->assertExitSuccess();
         $this->assertOutputContains('Scheduled task processing has resumed.');
         $this->assertFalse(Schedule::isPaused());
+    }
+
+    public function testPauseAndResumeDispatchEvents(): void
+    {
+        $captured = [];
+        $listener = function ($event) use (&$captured): void {
+            $captured[] = $event->getName();
+        };
+        $manager = EventManager::instance();
+        $manager->on('Scheduling.SchedulePaused', $listener);
+        $manager->on('Scheduling.ScheduleResumed', $listener);
+
+        try {
+            $this->exec('schedule pause');
+            $this->assertExitSuccess();
+
+            $this->exec('schedule resume');
+            $this->assertExitSuccess();
+
+            $this->assertSame(
+                ['Scheduling.SchedulePaused', 'Scheduling.ScheduleResumed'],
+                $captured,
+            );
+        } finally {
+            $manager->off('Scheduling.SchedulePaused', $listener);
+            $manager->off('Scheduling.ScheduleResumed', $listener);
+        }
     }
 
     public function testContinueAliasResumesSchedule(): void
