@@ -323,7 +323,9 @@ class Schedule
      */
     public function serverShouldRun(Event $event, DateTimeInterface $time): bool
     {
-        return $this->mutexCache[$event->mutexName()] ??= $this->schedulingMutex->create($event, $time);
+        $cacheKey = $event->mutexName() . $time->format('Hi');
+
+        return $this->mutexCache[$cacheKey] ??= $this->schedulingMutex->create($event, $time);
     }
 
     /**

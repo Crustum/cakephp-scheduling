@@ -219,10 +219,10 @@ class Event
         }
 
         if (!$this->lastChecked instanceof Chronos) {
-            return true;
+            return false;
         }
 
-        return $this->lastChecked->diffInSeconds() >= $this->repeatSeconds;
+        return $this->lastChecked->diffInSeconds(Chronos::now(), false) >= $this->repeatSeconds;
     }
 
     /**
@@ -386,15 +386,7 @@ class Event
      */
     public function isDue(): bool
     {
-        if (!$this->expressionPasses()) {
-            return false;
-        }
-
-        if ($this->repeatSeconds !== null) {
-            return $this->shouldRepeat();
-        }
-
-        return true;
+        return $this->expressionPasses();
     }
 
     /**
@@ -434,33 +426,17 @@ class Event
     }
 
     /**
-     * Determine if the event should repeat based on the repeat seconds interval.
-     *
-     * @return bool True if should repeat
-     */
-    protected function shouldRepeat(): bool
-    {
-        if (!$this->lastChecked instanceof Chronos) {
-            return true;
-        }
-
-        $now = Chronos::now();
-        if ($this->timezone) {
-            $now = $now->setTimezone($this->timezone);
-        }
-
-        $secondsSinceLastCheck = $now->diffInSeconds($this->lastChecked, false);
-
-        return $secondsSinceLastCheck >= $this->repeatSeconds;
-    }
-
-    /**
      * Determine if the filters pass for the event.
      *
      * @return bool True if filters pass
      */
     public function filtersPass(): bool
     {
+        $this->lastChecked = Chronos::now();
+        if ($this->timezone) {
+            $this->lastChecked = $this->lastChecked->setTimezone($this->timezone);
+        }
+
         foreach ($this->filters as $callback) {
             if (!$this->callEventCallback($callback)) {
                 return false;

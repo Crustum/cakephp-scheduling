@@ -80,6 +80,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
         $io->info(sprintf('Running %d scheduled event(s)...', count($dueEvents)));
 
+        $commandStartedAt = Chronos::now();
         $startedAt = microtime(true);
         $hasError = false;
 
@@ -92,10 +93,6 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         $paused = Schedule::isPaused();
 
         foreach ($dueEvents as $event) {
-            if ($event->isRepeatable()) {
-                continue;
-            }
-
             if ($paused && !$event->runsWhenPaused()) {
                 $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::Paused));
                 continue;
@@ -140,7 +137,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         }
 
         if ($repeatableEvents !== []) {
-            $this->repeatEvents($repeatableEvents, $io, $verbose);
+            $this->repeatEvents($repeatableEvents, $io, $verbose, $commandStartedAt);
         }
 
         $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
@@ -225,11 +222,11 @@ class ScheduleRunCommand extends BaseSchedulerCommand
      * @param array<\Crustum\Scheduling\Event> $events The repeatable events
      * @param \Cake\Console\ConsoleIo $io The console io
      * @param bool $verbose Whether to show verbose output
+     * @param \Cake\Chronos\Chronos $startedAt The command start time
      * @return void
      */
-    protected function repeatEvents(array $events, ConsoleIo $io, bool $verbose): void
+    protected function repeatEvents(array $events, ConsoleIo $io, bool $verbose, Chronos $startedAt): void
     {
-        $startedAt = Chronos::now();
         $endOfMinute = $startedAt->setTime(
             (int)$startedAt->hour,
             (int)$startedAt->minute,
@@ -269,18 +266,6 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                         $event,
                         ScheduledTaskSkipReasonEnum::Paused,
                     ));
-                    continue;
-                }
-
-                if ($event->shouldSkipDueToOverlapping()) {
-                    $event->skippedBecauseOverlapping = true;
-                    if ($verbose) {
-                        $io->info(sprintf(
-                            'Skipping repeatable [%s] - overlapping execution.',
-                            $event->getSummaryForDisplay(),
-                        ));
-                    }
-
                     continue;
                 }
 

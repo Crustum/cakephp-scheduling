@@ -156,7 +156,38 @@ class EventTest extends TestCase
         $event->repeatSeconds = 30;
 
         $this->assertTrue($event->isRepeatable());
-        $this->assertTrue($event->shouldRepeatNow());
+        $this->assertFalse($event->shouldRepeatNow());
+    }
+
+    public function testFiltersPassStampsLastCheckedForRepeatNow(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->repeatSeconds = 30;
+
+        Chronos::setTestNow('2024-01-01 10:00:00');
+        try {
+            $this->assertTrue($event->filtersPass());
+            $this->assertFalse($event->shouldRepeatNow());
+
+            Chronos::setTestNow('2024-01-01 10:00:31');
+            $this->assertTrue($event->shouldRepeatNow());
+        } finally {
+            Chronos::setTestNow();
+        }
+    }
+
+    public function testIsDueIgnoresRepeatGateAfterCheck(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->repeatSeconds = 30;
+
+        Chronos::setTestNow('2024-01-01 10:00:00');
+        try {
+            $this->assertTrue($event->filtersPass());
+            $this->assertTrue($event->isDue());
+        } finally {
+            Chronos::setTestNow();
+        }
     }
 
     public function testWhenWithCallable(): void
