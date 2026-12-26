@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0]
+
+### Added
+- `schedule list --next` sorts scheduled tasks by their next run
+- Prompt-based command selection in `schedule test`: tested commands can be selected by name or with the multi-select prompt, prompt fallbacks are registered from the plugin bootstrap, and `crustum/prompts` is now required directly
+- Output-aware event hooks: `thenWithOutput()` / `onSuccessWithOutput()` / `onFailureWithOutput()` receive the captured output (then the event), and captured output can be stored with the task output or e-mailed via `emailOutputTo()` / `emailWrittenOutputTo()` / `emailOutputOnFailure()`
+- Custom mutex resolvers and enum timezones on scheduled events, with safer Windows command escaping that no longer corrupts the remainder of the command line
+- Event attributes via `withAttributes()` / `getAttributes()`, plus deferred pending output methods (`sendOutputTo()`, `appendOutputTo()`, `emailOutputTo()`, `emailWrittenOutputTo()`, `emailOutputOnFailure()`) that replay through schedule groups like other pending attributes
+- Background task completions are recorded with their runtime and failure exit codes
+- `Schedule::setMaintenanceCallback()` gates scheduled tasks behind a host-configured maintenance callback (default off)
+- `schedule continue` alias for resuming a paused schedule
+
+### Changed
+- Repeatable tasks run in the main loop anchored to the run start instead of per-minute respawning, and scheduler runs spawned from `schedule work` propagate repeat failures
+- Duplicated `cake` command prefixes are stripped both when normalizing commands and when building scheduled commands
+- Command output is captured when task output is stored in the database, including via the global store-output configuration applied when an event is created
+- Monitor list diagnostics and statistics are aligned: the list shows the next run time, supports an `unknown` status filter, and surfaces duplicate monitored names
+- Scheduled callbacks receive only the event (output-aware callbacks receive the output, then the event); positional `call()` parameters are no longer forwarded to closures
+- Monitored task, mutex and exec task identities are stable and machine-independent
+- `schedule run` always exits successfully despite task failures; failures remain visible via events, error output and the monitor
+- Dead monitored-task table helpers were removed and static analysis findings in the event execution paths were cleaned up
+
+### Fixed
+- Non-zero task exits are reported as failures instead of successes in `schedule run` / `schedule work` and in the monitor listener
+- Monitor sync honors keep-old in sync and in preview dry runs
+- The monitored tasks list command emits valid JSON
+- Monitored task status finders and the overdue definition are fixed, using array conditions for the status queries
+- `schedule clear` only clears event mutexes that already exist, through each event's own mutex
+- Group attributes are applied once and monitor settings are carried through groups; one-shot pending semantics in groups are restored
+- Prune retention days are validated and the effective value is reported
+- Cron expressions are converted with the timezone offset at the next run date, keeping list output correct across DST transitions
+- Pause and resume events are dispatched from the static `Schedule::pause()` / `Schedule::resume()` helpers as well as from the commands
+- The long-running task handler ignores finished failure events with a non-zero exit code, and the maintenance callback is guarded so a throwing callback does not abort due-event collection
+
 ## [1.5.0]
 
 ### Added
