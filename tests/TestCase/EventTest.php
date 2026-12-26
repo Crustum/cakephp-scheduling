@@ -91,6 +91,49 @@ class EventTest extends TestCase
         $this->assertStringContainsString('>> "C:\\logs\\app.log"', $command);
     }
 
+    public function testPreventOverlapsUsingSwapsEventMutex(): void
+    {
+        $event = $this->createEvent('php -v');
+        $customMutex = $this->createStub(EventMutexInterface::class);
+
+        $event->preventOverlapsUsing($customMutex);
+
+        $this->assertSame($customMutex, $event->mutex);
+    }
+
+    public function testCreateMutexNameUsingOverridesMutexName(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->createMutexNameUsing(static fn(): string => 'custom-mutex-name');
+
+        $this->assertSame('custom-mutex-name', $event->mutexName());
+    }
+
+    public function testDescriptionIsPubliclyReadable(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->name('public-description');
+
+        $this->assertSame('public-description', $event->description);
+    }
+
+    public function testTimezoneAcceptsBackedEnum(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->timezone(TimezoneEnum::EuropeLondon);
+
+        $this->assertSame('Europe/London', $event->timezone);
+    }
+
+    public function testBuildCommandPreservesUrlSlashesOnWindows(): void
+    {
+        $event = $this->createEvent('php bin/cake.php foo --url=https://example.com/a/b');
+
+        $command = $event->buildCommand();
+
+        $this->assertStringContainsString('https://example.com/a/b', $command);
+    }
+
     public function testCronExpressionGeneration(): void
     {
         $event = $this->createEvent('php -v');

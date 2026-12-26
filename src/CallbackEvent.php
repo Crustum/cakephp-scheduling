@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use Closure;
 use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
 use Throwable;
+use UnitEnum;
 
 /**
  * Callback Event
@@ -57,7 +59,7 @@ class CallbackEvent extends Event
         EventMutexInterface $mutex,
         mixed $callback,
         array $parameters = [],
-        DateTimeZone|string|null $timezone = null,
+        DateTimeZone|UnitEnum|string|null $timezone = null,
     ) {
         if (!is_string($callback) && !is_callable($callback)) {
             throw new InvalidArgumentException(
@@ -68,7 +70,7 @@ class CallbackEvent extends Event
         $this->mutex = $mutex;
         $this->callback = $callback;
         $this->parameters = $parameters;
-        $this->timezone = $timezone;
+        $this->timezone = $timezone === null ? null : $this->normalizeTimezone($timezone);
     }
 
     /**
@@ -212,6 +214,13 @@ class CallbackEvent extends Event
      */
     public function mutexName(): string
     {
+        if ($this->mutexNameResolver !== null) {
+            $resolver = $this->mutexNameResolver;
+            $name = $resolver instanceof Closure ? $resolver($this) : call_user_func($resolver, $this);
+
+            return (string)$name;
+        }
+
         return 'schedule-' . sha1($this->description ?? '');
     }
 

@@ -3,9 +3,11 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use BackedEnum;
 use Cake\Chronos\Chronos;
 use DateTimeZone;
 use InvalidArgumentException;
+use UnitEnum;
 
 /**
  * Manage Frequencies Trait
@@ -683,14 +685,33 @@ trait ManageFrequenciesTrait
     /**
      * Set the timezone the date should be evaluated on.
      *
-     * @param \DateTimeZone|string $timezone The timezone
+     * @param \DateTimeZone|\UnitEnum|string $timezone The timezone
      * @return $this
      */
-    public function timezone(DateTimeZone|string $timezone)
+    public function timezone(DateTimeZone|UnitEnum|string $timezone)
     {
-        $this->timezone = $timezone;
+        $this->timezone = $this->normalizeTimezone($timezone);
 
         return $this;
+    }
+
+    /**
+     * Normalize a timezone value to a name or DateTimeZone instance.
+     *
+     * @param \DateTimeZone|\UnitEnum|string $timezone The timezone
+     * @return \DateTimeZone|string The normalized timezone
+     */
+    protected function normalizeTimezone(DateTimeZone|UnitEnum|string $timezone): DateTimeZone|string
+    {
+        if ($timezone instanceof BackedEnum) {
+            return (string)$timezone->value;
+        }
+
+        if ($timezone instanceof UnitEnum) {
+            return $timezone->name;
+        }
+
+        return $timezone;
     }
 
     /**

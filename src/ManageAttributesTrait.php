@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use Closure;
 use DateTimeZone;
 
 /**
@@ -108,7 +109,21 @@ trait ManageAttributesTrait
      *
      * @var string|null
      */
-    protected ?string $description = null;
+    public ?string $description = null;
+
+    /**
+     * The custom event mutex to use for overlap prevention, when set.
+     *
+     * @var \Crustum\Scheduling\EventMutexInterface|null
+     */
+    protected ?EventMutexInterface $overlapMutex = null;
+
+    /**
+     * The custom mutex name resolver, when set.
+     *
+     * @var \Closure|string|null
+     */
+    protected Closure|string|null $mutexNameResolver = null;
 
     /**
      * The custom monitor name for this event.
@@ -197,6 +212,38 @@ trait ManageAttributesTrait
 
             return $this->mutex->exists($this, $customTtlSeconds);
         });
+    }
+
+    /**
+     * Specify a custom mutex implementation for preventing overlapping executions.
+     *
+     * @param \Crustum\Scheduling\EventMutexInterface $mutex The mutex implementation
+     * @return $this
+     */
+    public function preventOverlapsUsing(EventMutexInterface $mutex)
+    {
+        $this->overlapMutex = $mutex;
+
+        if (property_exists($this, 'mutex')) {
+            $this->mutex = $mutex;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Specify a custom resolver for the event mutex name.
+     *
+     * The resolver receives the event and returns the mutex name to use.
+     *
+     * @param \Closure|string $resolver The resolver
+     * @return $this
+     */
+    public function createMutexNameUsing(Closure|string $resolver)
+    {
+        $this->mutexNameResolver = $resolver;
+
+        return $this;
     }
 
     /**

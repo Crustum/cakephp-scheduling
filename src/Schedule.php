@@ -133,11 +133,11 @@ class Schedule
      * @param \Crustum\Scheduling\SchedulingMutexInterface|null $schedulingMutex The scheduling mutex
      */
     public function __construct(
-        DateTimeZone|string|null $timezone = null,
+        DateTimeZone|UnitEnum|string|null $timezone = null,
         ?EventMutexInterface $eventMutex = null,
         ?SchedulingMutexInterface $schedulingMutex = null,
     ) {
-        $this->timezone = $timezone;
+        $this->timezone = $timezone instanceof UnitEnum ? $this->enumToString($timezone) : $timezone;
         $this->eventMutex = $eventMutex ?? new CacheEventMutex();
         $this->schedulingMutex = $schedulingMutex ?? new CacheSchedulingMutex();
     }
@@ -313,11 +313,7 @@ class Schedule
      */
     protected function escapeArgument(string $argument): string
     {
-        if (DIRECTORY_SEPARATOR === '\\') {
-            return '"' . str_replace('"', '""', $argument) . '"';
-        }
-
-        return "'" . str_replace("'", "'\"'\"'", $argument) . "'";
+        return CommandBuilder::escapeArgument($argument);
     }
 
     /**

@@ -233,6 +233,14 @@ class ScheduleTest extends TestCase
         $this->assertSame($plain->mutexName(), $bare->mutexName());
     }
 
+    public function testScheduleTimezoneAcceptsBackedEnum(): void
+    {
+        $schedule = new Schedule(TimezoneEnum::EuropeLondon);
+        $event = $schedule->command('php -v');
+
+        $this->assertSame('Europe/London', $event->timezone);
+    }
+
     public function testWhenTaskRunsLongerThan(): void
     {
         $schedule = $this->createSchedule();

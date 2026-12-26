@@ -21,7 +21,7 @@ class ScheduledTaskFinished extends Event
      *
      * @param \Crustum\Scheduling\Command\BaseSchedulerCommand $subject The command that triggered this event
      * @param \Crustum\Scheduling\Event $event The scheduled event
-     * @param float $runtime The execution time in seconds
+     * @param float $runtime The execution time in milliseconds
      */
     public function __construct(BaseSchedulerCommand $subject, ScheduledEvent $event, float $runtime)
     {

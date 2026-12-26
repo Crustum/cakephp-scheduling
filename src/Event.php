@@ -19,6 +19,7 @@ use SignalHandler\Signal\SignalRegistry;
 use Stringable;
 use Symfony\Component\Process\Process;
 use Throwable;
+use UnitEnum;
 
 /**
  * Event
@@ -142,11 +143,11 @@ class Event
      * @param string $command The command to execute
      * @param \DateTimeZone|string|null $timezone The timezone
      */
-    public function __construct(EventMutexInterface $mutex, string $command, DateTimeZone|string|null $timezone = null)
+    public function __construct(EventMutexInterface $mutex, string $command, DateTimeZone|UnitEnum|string|null $timezone = null)
     {
         $this->mutex = $mutex;
         $this->command = $command;
-        $this->timezone = $timezone;
+        $this->timezone = $timezone === null ? null : $this->normalizeTimezone($timezone);
 
         $this->output = $this->getDefaultOutput();
     }
@@ -937,6 +938,13 @@ class Event
      */
     public function mutexName(): string
     {
+        if ($this->mutexNameResolver !== null) {
+            $resolver = $this->mutexNameResolver;
+            $name = $resolver instanceof Closure ? $resolver($this) : call_user_func($resolver, $this);
+
+            return (string)$name;
+        }
+
         return 'schedule-'
             . sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
     }

@@ -109,7 +109,32 @@ class CommandBuilder
     public static function escapeArgument(string $argument): string
     {
         if (self::isWindows()) {
-            return '"' . str_replace('"', '""', $argument) . '"';
+            if ($argument === '') {
+                return '""';
+            }
+
+            $escapedArgument = '';
+            $quote = false;
+
+            foreach (preg_split('/(")/', $argument, -1, PREG_SPLIT_NO_EMPTY | PREG_SPLIT_DELIM_CAPTURE) as $part) {
+                if ($part === '"') {
+                    $escapedArgument .= '\\"';
+                } elseif (strlen($part) > 2 && $part[0] === '%' && str_ends_with($part, '%')) {
+                    $escapedArgument .= '^%"' . substr($part, 1, -1) . '"^%';
+                } else {
+                    if (str_ends_with($part, '\\')) {
+                        $part .= '\\';
+                    }
+                    $quote = true;
+                    $escapedArgument .= $part;
+                }
+            }
+
+            if ($quote) {
+                $escapedArgument = '"' . $escapedArgument . '"';
+            }
+
+            return $escapedArgument;
         }
 
         return "'" . str_replace("'", "'\"'\"'", $argument) . "'";
@@ -228,17 +253,14 @@ class CommandBuilder
      * Normalize command for the current operating system.
      *
      * Ensures the CakePHP script is always invoked through the PHP
-     * interpreter and normalizes directory separators on Windows.
+     * interpreter. The command remainder is left untouched so argument
+     * values keep their original form on every operating system.
      *
      * @param string $command The command to normalize
      * @return string The normalized command
      */
     protected function normalizeCommandForOS(string $command): string
     {
-        if (self::isWindows()) {
-            $command = str_replace('/', '\\', $command);
-        }
-
         $remainder = self::stripCakeCommandPrefix($command);
         if ($remainder !== null) {
             return self::getCakeCommandPrefix() . $remainder;

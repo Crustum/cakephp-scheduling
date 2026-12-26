@@ -117,6 +117,14 @@ class PendingEventAttributes
             $event->withoutOverlapping($this->expiresAt, $this->releaseOnTerminationSignals);
         }
 
+        if ($this->overlapMutex !== null) {
+            $event->preventOverlapsUsing($this->overlapMutex);
+        }
+
+        if ($this->mutexNameResolver !== null) {
+            $event->createMutexNameUsing($this->mutexNameResolver);
+        }
+
         if ($this->onOneServer) {
             $event->onOneServer();
         }
