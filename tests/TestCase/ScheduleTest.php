@@ -249,8 +249,7 @@ class ScheduleTest extends TestCase
     {
         $schedule = $this->createSchedule();
 
-        $schedule->daily()->group(function (Schedule $group): void {
-            $group->sendOutputTo('/tmp/group-output.log');
+        $schedule->daily()->sendOutputTo('/tmp/group-output.log')->group(function (Schedule $group): void {
             $group->command('php -v');
             $group->command('php -m');
         });
