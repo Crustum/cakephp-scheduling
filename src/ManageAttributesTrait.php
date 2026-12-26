@@ -154,6 +154,13 @@ trait ManageAttributesTrait
     protected bool $storeOutputInDb = false;
 
     /**
+     * Arbitrary metadata attributes carried by the event.
+     *
+     * @var array<string, mixed>
+     */
+    public array $attributes = [];
+
+    /**
      * Set which user the command should run as.
      *
      * @param string $user The user to run as
@@ -344,6 +351,29 @@ trait ManageAttributesTrait
     public function appendOutputTo(string $location)
     {
         return $this->sendOutputTo($location, true);
+    }
+
+    /**
+     * Set arbitrary metadata attributes on the event.
+     *
+     * @param array<string, mixed> $attributes The attributes to merge in
+     * @return $this
+     */
+    public function withAttributes(array $attributes = [])
+    {
+        $this->attributes = array_merge($this->attributes, $attributes);
+
+        return $this;
+    }
+
+    /**
+     * Get the arbitrary metadata attributes carried by the event.
+     *
+     * @return array<string, mixed>
+     */
+    public function getAttributes(): array
+    {
+        return $this->attributes;
     }
 
     /**

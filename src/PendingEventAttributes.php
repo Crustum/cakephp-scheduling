@@ -22,8 +22,11 @@ class PendingEventAttributes
         'before',
         'after',
         'then',
+        'thenWithOutput',
         'onSuccess',
+        'onSuccessWithOutput',
         'onFailure',
+        'onFailureWithOutput',
         'pingBefore',
         'pingBeforeIf',
         'thenPing',
@@ -32,6 +35,11 @@ class PendingEventAttributes
         'pingOnSuccessIf',
         'pingOnFailure',
         'pingOnFailureIf',
+        'sendOutputTo',
+        'appendOutputTo',
+        'emailOutputTo',
+        'emailWrittenOutputTo',
+        'emailOutputOnFailure',
     ];
 
     /**
@@ -83,6 +91,73 @@ class PendingEventAttributes
     }
 
     /**
+     * Record an output redirection to replay on each created event.
+     *
+     * @param string $location The output location
+     * @param bool $append Whether to append to the file
+     * @return $this
+     */
+    public function sendOutputTo(string $location, bool $append = false)
+    {
+        $this->macros[] = ['sendOutputTo', [$location, $append]];
+
+        return $this;
+    }
+
+    /**
+     * Record an output append to replay on each created event.
+     *
+     * @param string $location The output location
+     * @return $this
+     */
+    public function appendOutputTo(string $location)
+    {
+        $this->macros[] = ['appendOutputTo', [$location]];
+
+        return $this;
+    }
+
+    /**
+     * Record an e-mail output request to replay on each created event.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @param bool $onlyIfOutputExists Whether to send only when output exists
+     * @return $this
+     */
+    public function emailOutputTo(string|array $addresses, bool $onlyIfOutputExists = true)
+    {
+        $this->macros[] = ['emailOutputTo', [$addresses, $onlyIfOutputExists]];
+
+        return $this;
+    }
+
+    /**
+     * Record a written-output e-mail request to replay on each created event.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @return $this
+     */
+    public function emailWrittenOutputTo(string|array $addresses)
+    {
+        $this->macros[] = ['emailOutputTo', [$addresses, true]];
+
+        return $this;
+    }
+
+    /**
+     * Record a failure e-mail request to replay on each created event.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @return $this
+     */
+    public function emailOutputOnFailure(string|array $addresses)
+    {
+        $this->macros[] = ['emailOutputOnFailure', [$addresses]];
+
+        return $this;
+    }
+
+    /**
      * Merge the current attributes into the given event.
      *
      * @param \Crustum\Scheduling\Event $event The event
@@ -95,6 +170,10 @@ class PendingEventAttributes
 
         if ($this->description !== null) {
             $event->name($this->description);
+        }
+
+        if ($this->attributes !== []) {
+            $event->withAttributes($this->attributes);
         }
 
         if ($this->timezone !== null) {

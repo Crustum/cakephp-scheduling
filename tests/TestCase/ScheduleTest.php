@@ -233,6 +233,42 @@ class ScheduleTest extends TestCase
         $this->assertSame($plain->mutexName(), $bare->mutexName());
     }
 
+    public function testWithAttributesCarriesMetadataToEvents(): void
+    {
+        $schedule = $this->createSchedule();
+        $event = $schedule->daily()->withAttributes(['team' => 'platform'])->command('php -v');
+
+        $this->assertSame(['team' => 'platform'], $event->attributes);
+
+        $event->withAttributes(['owner' => 'ops']);
+        $this->assertSame(['team' => 'platform', 'owner' => 'ops'], $event->attributes);
+        $this->assertSame(['team' => 'platform', 'owner' => 'ops'], $event->getAttributes());
+    }
+
+    public function testSendOutputToInsideGroupAppliesToEveryEvent(): void
+    {
+        $schedule = $this->createSchedule();
+
+        $schedule->daily()->group(function (Schedule $group): void {
+            $group->sendOutputTo('/tmp/group-output.log');
+            $group->command('php -v');
+            $group->command('php -m');
+        });
+
+        $events = $schedule->events();
+        $this->assertCount(2, $events);
+        $this->assertSame('/tmp/group-output.log', $events[0]->output);
+        $this->assertSame('/tmp/group-output.log', $events[1]->output);
+    }
+
+    public function testEmailOutputToThroughPendingEnsuresCapture(): void
+    {
+        $schedule = $this->createSchedule();
+        $event = $schedule->daily()->emailOutputTo('ops@example.com')->command('php -v');
+
+        $this->assertNotSame($event->getDefaultOutput(), $event->output);
+    }
+
     public function testScheduleTimezoneAcceptsBackedEnum(): void
     {
         $schedule = new Schedule(TimezoneEnum::EuropeLondon);

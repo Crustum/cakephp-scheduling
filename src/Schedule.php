@@ -89,6 +89,12 @@ class Schedule
      */
     protected array $groupStack = [];
 
+    /**
+     * Whether the pending attributes were cloned from the current group.
+     *
+     * @var bool
+     */
+    protected bool $attributesFromGroup = false;
 
     /**
      * Whether the schedule may be paused via cache.
@@ -240,7 +246,12 @@ class Schedule
         if (isset($this->attributes)) {
             $this->attributes->mergeAttributes($event);
 
+            if ($this->attributesFromGroup && $this->groupStack !== []) {
+                $this->groupStack[array_key_last($this->groupStack)] = $this->attributes;
+            }
+
             $this->attributes = null;
+            $this->attributesFromGroup = false;
 
             return;
         }
@@ -600,9 +611,15 @@ class Schedule
             method_exists(PendingEventAttributes::class, $method)
             || in_array($method, PendingEventAttributes::DEFERRED_EVENT_METHODS, true)
         ) {
-            $this->attributes ??= $this->groupStack !== []
-                ? clone end($this->groupStack)
-                : new PendingEventAttributes($this);
+            if ($this->attributes === null) {
+                if ($this->groupStack !== []) {
+                    $this->attributes = clone end($this->groupStack);
+                    $this->attributesFromGroup = true;
+                } else {
+                    $this->attributes = new PendingEventAttributes($this);
+                    $this->attributesFromGroup = false;
+                }
+            }
 
             return $this->attributes->$method(...$parameters);
         }
