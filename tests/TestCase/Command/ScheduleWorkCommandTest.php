@@ -13,6 +13,7 @@ use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\Command\ScheduleWorkCommand;
 use Crustum\Scheduling\Schedule;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use SignalHandler\Signal\Signal;
 use SignalHandler\Signal\SignalRegistry;
@@ -128,10 +129,14 @@ class ScheduleWorkCommandTest extends TestCase
         }
     }
 
-    public function testStopSignalMarksWorkerToQuit(): void
+    /**
+     * @dataProvider stopSignals
+     */
+    #[DataProvider('stopSignals')]
+    public function testStopSignalMarksWorkerToQuit(int $signal): void
     {
         if (!SignalRegistry::isSupported()) {
-            $this->markTestSkipped('Signal handling requires pcntl support.');
+            $this->markTestSkipped('Signal handling is not supported on this platform.');
         }
 
         $command = $this->createCommand();
@@ -140,12 +145,24 @@ class ScheduleWorkCommandTest extends TestCase
         try {
             $this->assertFalse($command->shouldQuitState());
 
-            $command->fireSignal(Signal::SIGTERM);
+            $command->fireSignal($signal);
 
             $this->assertTrue($command->shouldQuitState());
         } finally {
             $command->unbindSignals();
         }
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function stopSignals(): array
+    {
+        return [
+            'SIGINT' => [Signal::SIGINT],
+            'SIGTERM' => [Signal::SIGTERM],
+            'SIGQUIT' => [Signal::SIGQUIT],
+        ];
     }
 
     protected function createCommand(): ScheduleWorkCommandTestStub
