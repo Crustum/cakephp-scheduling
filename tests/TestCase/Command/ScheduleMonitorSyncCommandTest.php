@@ -54,15 +54,60 @@ class ScheduleMonitorSyncCommandTest extends TestCase
 
     public function testSyncCommandWithDryRun(): void
     {
+        $taskName = 'test-dry-run-' . uniqid();
         $schedule = new Schedule();
-        $schedule->command('test:command')->everyMinute()->useMonitoring()->monitorName('test-command');
+        $schedule->command('test:command')->everyMinute()->useMonitoring()->monitorName($taskName);
         $this->mockService(Schedule::class, fn(): Schedule => $schedule);
 
         $this->exec('schedule monitor sync --dry-run');
 
         $this->assertExitSuccess();
         $this->assertOutputContains('DRY RUN');
-        $this->assertOutputContains('DRY RUN: Would sync monitored tasks');
+        $this->assertOutputContains($taskName);
+
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $task = $table->find()->where(['name' => $taskName])->first();
+        $this->assertNull($task);
+    }
+
+    public function testSyncCommandWithKeepOldKeepsOldTasks(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $oldTask = $table->newEntity([
+            'name' => 'old-kept-task',
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+        ]);
+        $table->saveOrFail($oldTask);
+
+        $schedule = new Schedule();
+        $schedule->command('test:command')->everyMinute()->useMonitoring()->monitorName('test-command');
+        $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+        $this->exec('schedule monitor sync --keep-old');
+
+        $this->assertExitSuccess();
+
+        $keptTask = $table->find()->where(['name' => 'old-kept-task'])->first();
+        $this->assertNotNull($keptTask);
+    }
+
+    public function testSyncCommandDeduplicatesByName(): void
+    {
+        $schedule = new Schedule();
+        $schedule->command('test:command1')->everyMinute()->useMonitoring()->monitorName('dup-task');
+        $schedule->command('test:command2')->hourly()->useMonitoring()->monitorName('dup-task');
+        $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+        $this->exec('schedule monitor sync');
+
+        $this->assertExitSuccess();
+        $this->assertOutputContains('synced 1 tasks');
+
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $tasks = $table->find()->where(['name' => 'dup-task'])->toArray();
+        $this->assertCount(1, $tasks);
     }
 
     public function testSyncCommandUpdatesExistingTasks(): void
