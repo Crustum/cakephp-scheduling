@@ -80,7 +80,7 @@ class ScheduleMonitorListener implements EventListenerInterface
 
             $meta = [
                 'runtime' => $runtime,
-                'exit_code' => 0,
+                'exit_code' => $task->exitCode ?? 0,
                 'memory' => memory_get_usage(true),
             ];
 
@@ -116,9 +116,18 @@ class ScheduleMonitorListener implements EventListenerInterface
             /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
             $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
 
+            $exitCode = $task->exitCode ?? null;
+            if (!$exitCode) {
+                $exitCode = $exception ? (int)$exception->getCode() : 0;
+            }
+            if (!$exitCode) {
+                $exitCode = 1;
+            }
+
             $meta = [
                 'failure_message' => $exception ? $exception->getMessage() : 'Unknown error',
-                'exit_code' => $exception ? $exception->getCode() : 1,
+                'exit_code' => $exitCode,
+                'runtime' => $event->getData('runtime') ?? 0,
                 'memory' => memory_get_usage(true),
             ];
 

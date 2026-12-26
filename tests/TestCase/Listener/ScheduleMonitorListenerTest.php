@@ -99,6 +99,74 @@ class ScheduleMonitorListenerTest extends TestCase
         $this->assertNotNull($updatedTask->get('last_finished'));
     }
 
+    public function testAfterTaskRecordsRealExitCode(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $taskName = 'test-exit-code-' . uniqid();
+        $task = $table->newEntity([
+            'name' => $taskName,
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_started' => DateTime::now(),
+        ]);
+        $table->saveOrFail($task);
+
+        $mutex = $this->createStub(EventMutexInterface::class);
+        $scheduledEvent = new Event($mutex, 'test:command');
+        $scheduledEvent->useMonitoring()->monitorName($taskName);
+        $scheduledEvent->exitCode = 7;
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+        $event = new ScheduledTaskFinished($command, $scheduledEvent, 1.5);
+
+        $this->eventManager->dispatch($event);
+
+        $logTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTaskLogItems');
+        $logItem = $logTable->find()
+            ->where(['monitored_scheduled_task_id' => $task->get('id')])
+            ->orderByDesc('created')
+            ->first();
+
+        $this->assertNotNull($logItem);
+        $meta = $logItem->get('meta');
+        $this->assertSame(7, $meta['exit_code']);
+    }
+
+    public function testTaskFailedRecordsTaskExitCode(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $taskName = 'test-failed-exit-' . uniqid();
+        $task = $table->newEntity([
+            'name' => $taskName,
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_started' => DateTime::now(),
+        ]);
+        $table->saveOrFail($task);
+
+        $mutex = $this->createStub(EventMutexInterface::class);
+        $scheduledEvent = new Event($mutex, 'test:command');
+        $scheduledEvent->useMonitoring()->monitorName($taskName);
+        $scheduledEvent->exitCode = 3;
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+        $event = new ScheduledTaskFailed($command, $scheduledEvent, new Exception('Test failure'));
+
+        $this->eventManager->dispatch($event);
+
+        $logTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTaskLogItems');
+        $logItem = $logTable->find()
+            ->where(['monitored_scheduled_task_id' => $task->get('id')])
+            ->orderByDesc('created')
+            ->first();
+
+        $this->assertNotNull($logItem);
+        $meta = $logItem->get('meta');
+        $this->assertSame(3, $meta['exit_code']);
+    }
+
     public function testTaskFailedMarksAsFailed(): void
     {
         $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');

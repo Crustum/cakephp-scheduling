@@ -173,6 +173,28 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             $event->run();
             $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
 
+            if (
+                !$event->runInBackground
+                && !$event->skippedBecauseOverlapping
+                && ($event->exitCode ?? 0) !== 0
+            ) {
+                $exception = new Exception(
+                    sprintf('Scheduled command [%s] failed with exit code [%d].', $summary, $event->exitCode),
+                    $event->exitCode,
+                );
+
+                $this->dispatchSchedulerEvent(new ScheduledTaskFailed(
+                    $this,
+                    $event,
+                    $exception,
+                    $runtime,
+                ));
+
+                $io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $exception->getMessage()));
+
+                return false;
+            }
+
             $this->dispatchSchedulerEvent(new ScheduledTaskFinished($this, $event, $runtime));
             if ($verbose) {
                 if ($event->skippedBecauseOverlapping) {

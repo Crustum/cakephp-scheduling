@@ -8,7 +8,12 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Crustum\Scheduling\Event;
+use Crustum\Scheduling\Event\ScheduledTaskFailed;
+use Crustum\Scheduling\Event\ScheduledTaskFinished;
+use Crustum\Scheduling\Event\ScheduledTaskSkipped;
+use Crustum\Scheduling\Event\ScheduledTaskStarting;
 use Crustum\Scheduling\Schedule;
+use Crustum\Scheduling\ScheduledTaskSkipReasonEnum;
 use Crustum\Scheduling\Service\ScheduleMonitorService;
 use Exception;
 use SignalHandler\Command\Trait\SignalHandlerTrait;
@@ -195,6 +200,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             }
 
             if ($paused && !$event->runsWhenPaused()) {
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                    $event,
+                    ScheduledTaskSkipReasonEnum::Paused,
+                ));
                 if ($verbose) {
                     $io->info(sprintf('Skipping [%s] - scheduler is paused.', $event->getSummaryForDisplay()));
                 }
@@ -203,6 +212,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             }
 
             if (!$event->filtersPass()) {
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                    $event,
+                    ScheduledTaskSkipReasonEnum::ConditionNotMet,
+                ));
                 if ($verbose) {
                     $io->info(sprintf('Skipping [%s] - filters did not pass.', $event->getSummaryForDisplay()));
                 }
@@ -211,6 +224,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             }
 
             if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
+                $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                    $event,
+                    ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
+                ));
                 if ($verbose) {
                     $io->info(sprintf(
                         'Skipping [%s] because the command already ran on another server.',
@@ -291,6 +308,11 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                 }
 
                 if ($paused && !$event->runsWhenPaused()) {
+                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                        $event,
+                        ScheduledTaskSkipReasonEnum::Paused,
+                    ));
+
                     continue;
                 }
 
@@ -307,6 +329,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                 }
 
                 if (!$event->filtersPass()) {
+                    $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                        $event,
+                        ScheduledTaskSkipReasonEnum::ConditionNotMet,
+                    ));
                     if ($verbose) {
                         $io->info(sprintf(
                             'Skipping repeatable [%s] - other filters did not pass.',
@@ -320,6 +346,10 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
                 if ($event->onOneServer) {
                     $schedule = $this->getSchedule();
                     if (!$schedule->serverShouldRun($event, Chronos::now())) {
+                        $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                            $event,
+                            ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
+                        ));
                         if ($verbose) {
                             $io->info(sprintf(
                                 'Skipping repeatable [%s] because the command already ran on another server.',
@@ -363,16 +393,49 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
             $io->info(sprintf('Running scheduled command: %s', $summary));
         }
 
+        $this->dispatchSchedulerEvent(new ScheduledTaskStarting($this, $event));
+
         $startedAt = microtime(true);
 
         try {
             $event->run();
             $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
 
+            if (
+                !$event->runInBackground
+                && !$event->skippedBecauseOverlapping
+                && ($event->exitCode ?? 0) !== 0
+            ) {
+                $exception = new Exception(
+                    sprintf('Scheduled command [%s] failed with exit code [%d].', $summary, $event->exitCode),
+                    $event->exitCode,
+                );
+
+                $this->dispatchSchedulerEvent(new ScheduledTaskFailed(
+                    $this,
+                    $event,
+                    $exception,
+                    $runtime,
+                ));
+
+                $io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $exception->getMessage()));
+
+                return;
+            }
+
+            $this->dispatchSchedulerEvent(new ScheduledTaskFinished($this, $event, $runtime));
+
             if ($verbose) {
                 $io->success(sprintf('Successfully ran scheduled command: %s (%sms)', $summary, $runtime));
             }
         } catch (Throwable $throwable) {
+            $this->dispatchSchedulerEvent(new ScheduledTaskFailed(
+                $this,
+                $event,
+                $throwable,
+                round((microtime(true) - $startedAt) * 1000.0, 2),
+            ));
+
             $io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $throwable->getMessage()));
         }
     }

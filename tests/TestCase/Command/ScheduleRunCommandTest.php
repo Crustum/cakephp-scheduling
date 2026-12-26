@@ -9,7 +9,6 @@ use Cake\Core\Configure;
 use Cake\Event\EventManager;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheSchedulingMutex;
-use Crustum\Scheduling\CommandBuilder;
 use Crustum\Scheduling\Schedule;
 use Crustum\Scheduling\ScheduledTaskSkipReasonEnum;
 use TestApp\Application;
@@ -45,7 +44,7 @@ class ScheduleRunCommandTest extends TestCase
 
         // Create a real schedule with a command that runs every minute
         $schedule = new Schedule();
-        $schedule->command('echo "test"')->everyMinute();
+        $schedule->exec(PHP_BINARY . ' -r "echo 1;"')->everyMinute();
 
         // Override the container to use our real schedule
         $this->mockService(Schedule::class, fn(): Schedule => $schedule);
@@ -54,7 +53,7 @@ class ScheduleRunCommandTest extends TestCase
 
         $this->assertExitSuccess();
         $this->assertOutputContains(
-            'Running scheduled command: ' . CommandBuilder::getCakeCommandPrefix() . 'echo "test"',
+            'Running scheduled command: ' . PHP_BINARY . ' -r "echo 1;"',
         );
     }
 
@@ -66,7 +65,7 @@ class ScheduleRunCommandTest extends TestCase
 
         // Create a real schedule with a command that runs every minute
         $schedule = new Schedule();
-        $schedule->command('echo "test"')->everyMinute();
+        $schedule->exec(PHP_BINARY . " -r 'echo 1;'")->everyMinute();
 
         // Override the container to use our real schedule
         $this->mockService(Schedule::class, fn(): Schedule => $schedule);
@@ -75,7 +74,7 @@ class ScheduleRunCommandTest extends TestCase
 
         $this->assertExitSuccess();
         $this->assertOutputContains(
-            'Running scheduled command: ' . CommandBuilder::getCakeCommandPrefix() . 'echo "test"',
+            'Running scheduled command: ' . PHP_BINARY . " -r 'echo 1;'",
         );
     }
 
@@ -137,6 +136,36 @@ class ScheduleRunCommandTest extends TestCase
             );
         } finally {
             EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+        }
+    }
+
+    public function testRunWithFailingCallbackDispatchesFailedEvent(): void
+    {
+        $failed = [];
+        $finished = [];
+        $failedListener = function ($event) use (&$failed): void {
+            $failed[] = $event;
+        };
+        $finishedListener = function ($event) use (&$finished): void {
+            $finished[] = $event;
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskFailed', $failedListener);
+        EventManager::instance()->on('Scheduling.ScheduledTaskFinished', $finishedListener);
+
+        try {
+            $schedule = new Schedule();
+            $schedule->call(fn(): bool => false)->everyMinute();
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule run');
+
+            $this->assertExitError();
+            $this->assertCount(1, $failed);
+            $this->assertCount(0, $finished);
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskFailed', $failedListener);
+            EventManager::instance()->off('Scheduling.ScheduledTaskFinished', $finishedListener);
         }
     }
 
