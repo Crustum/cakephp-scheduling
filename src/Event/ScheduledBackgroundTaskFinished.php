@@ -21,11 +21,13 @@ class ScheduledBackgroundTaskFinished extends Event
      *
      * @param \Crustum\Scheduling\Command\BaseSchedulerCommand $subject The command that triggered this event
      * @param \Crustum\Scheduling\Event $event The scheduled event
+     * @param float|null $runtime The execution time in seconds, or null when the start time is unknown
      */
-    public function __construct(BaseSchedulerCommand $subject, ScheduledEvent $event)
+    public function __construct(BaseSchedulerCommand $subject, ScheduledEvent $event, ?float $runtime = null)
     {
         parent::__construct('Scheduling.ScheduledBackgroundTaskFinished', $subject, [
             'event' => $event,
+            'runtime' => $runtime,
         ]);
     }
 }

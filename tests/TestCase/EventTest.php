@@ -4,10 +4,16 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Test\TestCase;
 
 use Cake\Chronos\Chronos;
+use Cake\Core\Configure;
+use Cake\Event\EventManager;
+use Cake\Mailer\Mailer;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\EventMutexInterface;
+use Crustum\Scheduling\Schedule;
+use RuntimeException;
+use Stringable;
 
 class EventTest extends TestCase
 {
@@ -48,6 +54,16 @@ class EventTest extends TestCase
         $this->assertStringContainsString('C:\\temp\\test.log', $command);
     }
 
+    public function testStoreOutputInDbEnsuresOutputCapture(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->storeOutputInDb();
+
+        $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        $this->assertStringContainsString('schedule-', $event->output);
+        $this->assertStringEndsWith('.log', $event->output);
+    }
+
     public function testBuildCommandWithAppendOutputUnix(): void
     {
         if (DIRECTORY_SEPARATOR === '\\') {
@@ -76,6 +92,49 @@ class EventTest extends TestCase
 
         $this->assertStringContainsString('php -v', $command);
         $this->assertStringContainsString('>> "C:\\logs\\app.log"', $command);
+    }
+
+    public function testPreventOverlapsUsingSwapsEventMutex(): void
+    {
+        $event = $this->createEvent('php -v');
+        $customMutex = $this->createStub(EventMutexInterface::class);
+
+        $event->preventOverlapsUsing($customMutex);
+
+        $this->assertSame($customMutex, $event->mutex);
+    }
+
+    public function testCreateMutexNameUsingOverridesMutexName(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->createMutexNameUsing(static fn(): string => 'custom-mutex-name');
+
+        $this->assertSame('custom-mutex-name', $event->mutexName());
+    }
+
+    public function testDescriptionIsPubliclyReadable(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->name('public-description');
+
+        $this->assertSame('public-description', $event->description);
+    }
+
+    public function testTimezoneAcceptsBackedEnum(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->timezone(TimezoneEnum::EuropeLondon);
+
+        $this->assertSame('Europe/London', $event->timezone);
+    }
+
+    public function testBuildCommandPreservesUrlSlashesOnWindows(): void
+    {
+        $event = $this->createEvent('php bin/cake.php foo --url=https://example.com/a/b');
+
+        $command = $event->buildCommand();
+
+        $this->assertStringContainsString('https://example.com/a/b', $command);
     }
 
     public function testCronExpressionGeneration(): void
@@ -146,7 +205,38 @@ class EventTest extends TestCase
         $event->repeatSeconds = 30;
 
         $this->assertTrue($event->isRepeatable());
-        $this->assertTrue($event->shouldRepeatNow());
+        $this->assertFalse($event->shouldRepeatNow());
+    }
+
+    public function testFiltersPassStampsLastCheckedForRepeatNow(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->repeatSeconds = 30;
+
+        Chronos::setTestNow('2024-01-01 10:00:00');
+        try {
+            $this->assertTrue($event->filtersPass());
+            $this->assertFalse($event->shouldRepeatNow());
+
+            Chronos::setTestNow('2024-01-01 10:00:31');
+            $this->assertTrue($event->shouldRepeatNow());
+        } finally {
+            Chronos::setTestNow();
+        }
+    }
+
+    public function testIsDueIgnoresRepeatGateAfterCheck(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->repeatSeconds = 30;
+
+        Chronos::setTestNow('2024-01-01 10:00:00');
+        try {
+            $this->assertTrue($event->filtersPass());
+            $this->assertTrue($event->isDue());
+        } finally {
+            Chronos::setTestNow();
+        }
     }
 
     public function testWhenWithCallable(): void
@@ -382,6 +472,29 @@ class EventTest extends TestCase
         $this->assertTrue($event->skippedBecauseOverlapping);
     }
 
+    public function testOverlappingRunDoesNotDispatchSkippedEvent(): void
+    {
+        $captured = [];
+        $listener = function ($skippedEvent) use (&$captured): void {
+            $captured[] = $skippedEvent;
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
+
+        $event = $this->createEvent('php -v');
+        $event->name('overlap-dispatch-test')->withoutOverlapping();
+        $event->mutex->create($event);
+
+        try {
+            $event->run();
+
+            $this->assertTrue($event->skippedBecauseOverlapping);
+            $this->assertSame([], $captured);
+        } finally {
+            $event->mutex->forget($event);
+            EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+        }
+    }
+
     public function testBeforeCallbackReceivesTypedEvent(): void
     {
         $received = null;
@@ -393,6 +506,146 @@ class EventTest extends TestCase
         $event->callBeforeCallbacks();
 
         $this->assertSame($event, $received);
+    }
+
+    public function testThenWithOutputReceivesCapturedOutput(): void
+    {
+        $event = $this->createEvent(PHP_BINARY . ' -v');
+        $received = null;
+        $event->thenWithOutput(function (Stringable $output) use (&$received): void {
+            $received = (string)$output;
+        });
+
+        try {
+            $event->run();
+
+            $this->assertNotNull($received);
+            $this->assertStringContainsString('PHP', $received);
+            $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        } finally {
+            if (is_file($event->output)) {
+                unlink($event->output);
+            }
+        }
+    }
+
+    public function testOnFailureWithOutputNotCalledOnSuccess(): void
+    {
+        $event = $this->createEvent(PHP_BINARY . ' -v');
+        $called = false;
+        $event->onFailureWithOutput(function (Stringable $output) use (&$called): void {
+            $called = true;
+        });
+
+        try {
+            $event->run();
+
+            $this->assertFalse($called);
+        } finally {
+            if (is_file($event->output)) {
+                unlink($event->output);
+            }
+        }
+    }
+
+    public function testStoreOutputEnsuresCapture(): void
+    {
+        $event = $this->createEvent(PHP_BINARY . ' -v');
+        $event->storeOutput();
+
+        $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        $this->assertStringEndsWith('.log', $event->output);
+    }
+
+    public function testEmailOutputToWiresCapturedOutput(): void
+    {
+        $mutex = new CacheEventMutex();
+        $event = new class ($mutex, PHP_BINARY . ' -v') extends Event {
+            /**
+             * @var array<int, mixed>|null
+             */
+            public ?array $sent = null;
+
+            /**
+             * @param \Cake\Mailer\Mailer $mailer The mailer
+             * @param array<int, string> $addresses The recipients
+             * @param bool $onlyIfOutputExists Whether to skip empty output
+             * @return void
+             */
+            protected function emailOutput(Mailer $mailer, array $addresses, bool $onlyIfOutputExists = true): void
+            {
+                $this->sent = [$addresses, $onlyIfOutputExists];
+            }
+        };
+        $event->emailOutputTo(['ops@example.com']);
+
+        try {
+            $event->run();
+
+            $this->assertSame([['ops@example.com'], true], $event->sent);
+        } finally {
+            if (is_file($event->output)) {
+                unlink($event->output);
+            }
+        }
+    }
+
+    public function testGlobalStoreOutputConfigEnablesCapture(): void
+    {
+        $previous = Configure::read('Scheduling.store_output_in_db');
+        Configure::write('Scheduling.store_output_in_db', true);
+
+        try {
+            $event = $this->createEvent(PHP_BINARY . ' -v');
+
+            $this->assertTrue($event->shouldStoreOutputInDb());
+            $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        } finally {
+            Configure::write('Scheduling.store_output_in_db', $previous);
+        }
+    }
+
+    public function testMaintenanceCallbackGatesDueEvents(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->everyMinute();
+
+        try {
+            $this->assertTrue($event->isDue());
+
+            Schedule::setMaintenanceCallback(static fn(): bool => true);
+            $this->assertFalse($event->isDue());
+
+            $event->evenInMaintenanceMode();
+            $this->assertTrue($event->isDue());
+
+            Schedule::setMaintenanceCallback(static fn(): bool => false);
+            $plain = $this->createEvent('php -v');
+            $plain->everyMinute();
+            $this->assertTrue($plain->isDue());
+
+            Schedule::setMaintenanceCallback(null);
+            $this->assertTrue($plain->isDue());
+        } finally {
+            Schedule::setMaintenanceCallback(null);
+        }
+    }
+
+    public function testThrowingMaintenanceCallbackDoesNotBreakDueChecks(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->everyMinute();
+
+        try {
+            Schedule::setMaintenanceCallback(static function (): bool {
+                throw new RuntimeException('maintenance store unavailable');
+            });
+
+            $this->assertFalse(Schedule::isInMaintenanceMode());
+            $this->assertTrue($event->isDue());
+        } finally {
+            Schedule::setMaintenanceCallback(null);
+        }
     }
 
     public function testOnSuccessCallbackRuns(): void

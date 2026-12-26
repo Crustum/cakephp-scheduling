@@ -141,7 +141,7 @@ class ScheduleMonitorServiceTest extends TestCase
         $this->assertNull($removedTask);
     }
 
-    public function testSyncMonitoredTasksGeneratesNameForCallbacksWithoutName(): void
+    public function testSyncMonitoredTasksSkipsUnnamedCallbacks(): void
     {
         $this->schedule->call(fn(): true => true)->everyMinute()->useMonitoring();
 
@@ -150,9 +150,8 @@ class ScheduleMonitorServiceTest extends TestCase
         $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
         $tasks = $table->find()->toArray();
 
-        $this->assertEquals(1, $result['synced']);
-        $this->assertCount(1, $tasks);
-        $this->assertStringStartsWith('callback-', $tasks[0]->get('name'));
+        $this->assertEquals(0, $result['synced']);
+        $this->assertCount(0, $tasks);
     }
 
     public function testSyncMonitoredTasksHandlesMultipleTasks(): void

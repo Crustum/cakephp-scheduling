@@ -7,28 +7,34 @@ use Cake\Chronos\Chronos;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
-use Crustum\Scheduling\Event;
-use Crustum\Scheduling\Schedule;
-use Crustum\Scheduling\Service\ScheduleMonitorService;
-use Exception;
+use Crustum\Scheduling\CommandBuilder;
 use SignalHandler\Command\Trait\SignalHandlerTrait;
-use Throwable;
+use SignalHandler\Signal\Signal;
+use Symfony\Component\Process\Process;
 
 /**
  * Schedule Work Command
  *
- * Continuously runs the scheduler in development mode.
+ * Continuously runs the scheduler in development mode by spawning a
+ * separate `schedule run` process at each minute boundary.
  */
 class ScheduleWorkCommand extends BaseSchedulerCommand
 {
     use SignalHandlerTrait;
 
     /**
-     * Whether the command is running
+     * Whether a stop signal has been received.
      *
      * @var bool
      */
-    protected bool $isRunning = false;
+    protected bool $shouldQuit = false;
+
+    /**
+     * Maximum number of `schedule run` executions to launch (0 = unlimited).
+     *
+     * @var int
+     */
+    protected int $maxRuns = 0;
 
     /**
      * @inheritDoc
@@ -58,14 +64,12 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
     {
         $parser = parent::buildOptionParser($parser);
         $parser->setDescription(self::getDescription())
-            ->addOption('interval', [
-                'short' => 'i',
-                'help' => 'The interval in seconds between scheduler runs (default: 60)',
-                'default' => '60',
+            ->addOption('run-output-file', [
+                'help' => 'The file to direct `schedule run` output to',
             ])
             ->addOption('max-runs', [
                 'short' => 'm',
-                'help' => 'Maximum number of runs before stopping (0 = unlimited)',
+                'help' => 'Maximum number of scheduler runs before stopping (0 = unlimited)',
                 'default' => '0',
             ]);
 
@@ -81,314 +85,154 @@ class ScheduleWorkCommand extends BaseSchedulerCommand
      */
     public function execute(Arguments $args, ConsoleIo $io): ?int
     {
-        $interval = (int)$args->getOption('interval');
-        $maxRuns = (int)$args->getOption('max-runs');
-        $verbose = (bool)$args->getOption('verbose');
+        $runOutputFile = $args->getOption('run-output-file');
+        $runOutputFile = is_string($runOutputFile) && $runOutputFile !== '' ? $runOutputFile : null;
 
-        if ($interval < 1) {
-            $io->error('Interval must be at least 1 second.');
+        $this->maxRuns = (int)$args->getOption('max-runs');
+        if ($this->maxRuns < 0) {
+            $io->error('Max runs must be at least 0.');
 
             return static::CODE_ERROR;
         }
 
-        $io->info('Starting scheduler worker...');
-        $io->info(sprintf('Interval: %d seconds', $interval));
-        $io->info(sprintf('Max runs: %s', $maxRuns === 0 ? 'unlimited' : (string)$maxRuns));
-        $io->info('Press Ctrl+C to stop.');
-        $io->out('');
+        $verbose = (bool)$args->getOption('verbose');
+        $quiet = (bool)$args->getOption('quiet');
+        $command = $this->buildRunCommand($verbose, $quiet, $runOutputFile);
 
-        $runCount = 0;
-        $startTime = time();
+        $io->info('Running scheduled tasks.');
 
-        $this->bindGracefulTermination(function (int $signal) use ($io): void {
-            $this->handleGracefulTermination($signal, $io);
-        });
-
-        $this->isRunning = true;
+        $this->listenForSignals();
 
         try {
-            $schedule = $this->getSchedule();
-            $service = new ScheduleMonitorService($schedule);
-            $service->syncMonitoredTasks();
-            if ($verbose) {
-                $io->info('Synced monitored tasks');
-            }
-        } catch (Exception $exception) {
-            $io->warning(sprintf('Failed to sync monitored tasks: %s', $exception->getMessage()));
+            return $this->work($command, $io);
+        } finally {
+            $this->unbindSignals();
         }
+    }
 
+    /**
+     * Run the worker loop until it is signalled to stop.
+     *
+     * A new `schedule run` execution is launched at each minute boundary
+     * while no stop has been requested. Once a stop is requested no new
+     * executions are launched, and the loop returns only after every
+     * in-flight execution has finished and its output has been flushed.
+     *
+     * @param string $command The `schedule run` command line to spawn
+     * @param \Cake\Console\ConsoleIo $io The console io
+     * @param array<int, \Symfony\Component\Process\Process> $executions Executions already in flight
+     * @return int The exit code
+     */
+    protected function work(string $command, ConsoleIo $io, array $executions = []): int
+    {
+        $runCount = 0;
         $lastExecutionStartedAt = Chronos::now()->subMinutes(10);
 
-        while ($this->isRunning) {
-            usleep(100_000);
+        while (true) {
+            $this->sleep();
 
             $now = Chronos::now();
 
-            $currentMinute = $now->format('Y-m-d H:i');
-            $lastMinute = $lastExecutionStartedAt->format('Y-m-d H:i');
-
-            if ($now->second === 0 && $currentMinute !== $lastMinute) {
+            if (
+                !$this->shouldQuit
+                && ($this->maxRuns === 0 || $runCount < $this->maxRuns)
+                && (int)$now->second === 0
+                && $now->format('Y-m-d H:i') !== $lastExecutionStartedAt->format('Y-m-d H:i')
+            ) {
+                $execution = $this->createRunProcess($command);
+                $execution->start();
+                $executions[] = $execution;
                 $runCount++;
-
-                if ($verbose) {
-                    $io->info(sprintf('Run #%d at %s', $runCount, $now->format('Y-m-d H:i:s')));
-                }
-
-                try {
-                    $this->runScheduler($io, $verbose);
-                } catch (Throwable $e) {
-                    $io->error(sprintf('Scheduler run failed: %s', $e->getMessage()));
-
-                    if ($verbose) {
-                        $io->out('Stack trace:');
-                        $io->out($e->getTraceAsString());
-                    }
-                }
-
                 $lastExecutionStartedAt = $now;
-
-                if ($maxRuns > 0 && $runCount >= $maxRuns) {
-                    $io->info(sprintf('Reached maximum runs (%d). Stopping.', $maxRuns));
-                    break;
-                }
-            }
-        }
-
-        $this->unbindSignals();
-
-        $totalTime = time() - $startTime;
-        $io->success(sprintf('Scheduler worker stopped after %d runs in %d seconds.', $runCount, $totalTime));
-
-        return static::CODE_SUCCESS;
-    }
-
-    /**
-     * Run the scheduler once.
-     *
-     * @param \Cake\Console\ConsoleIo $io The console io
-     * @param bool $verbose Whether to show verbose output
-     * @return void
-     */
-    protected function runScheduler(ConsoleIo $io, bool $verbose): void
-    {
-        $schedule = $this->getSchedule();
-        $dueEvents = $schedule->dueEvents();
-
-        if ($dueEvents === []) {
-            if ($verbose) {
-                $io->info('No scheduled events are due to run.');
             }
 
-            return;
-        }
+            foreach ($executions as $key => $execution) {
+                $output = $execution->getIncrementalOutput() . $execution->getIncrementalErrorOutput();
 
-        if ($verbose) {
-            $io->info(sprintf('Running %d scheduled event(s)...', count($dueEvents)));
-        }
-
-        $startedAt = microtime(true);
-        $paused = Schedule::isPaused();
-
-        foreach ($dueEvents as $event) {
-            if ($event->isRepeatable()) {
-                continue;
-            }
-
-            if ($paused && !$event->runsWhenPaused()) {
-                if ($verbose) {
-                    $io->info(sprintf('Skipping [%s] - scheduler is paused.', $event->getSummaryForDisplay()));
+                if ($output !== '') {
+                    $io->out(ltrim($output, "\n"), 0);
                 }
 
-                continue;
-            }
-
-            if (!$event->filtersPass()) {
-                if ($verbose) {
-                    $io->info(sprintf('Skipping [%s] - filters did not pass.', $event->getSummaryForDisplay()));
+                if (!$execution->isRunning()) {
+                    unset($executions[$key]);
                 }
-
-                continue;
             }
 
-            if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
-                if ($verbose) {
-                    $io->info(sprintf(
-                        'Skipping [%s] because the command already ran on another server.',
-                        $event->getSummaryForDisplay(),
-                    ));
-                }
-
-                continue;
+            if ($this->shouldQuit && $executions === []) {
+                return static::CODE_SUCCESS;
             }
 
-            $this->runEvent($event, $io, $verbose);
-        }
-
-        $repeatableEvents = array_filter($dueEvents, static fn($event) => $event->isRepeatable());
-
-        if ($verbose) {
-            $io->info(sprintf(
-                'Found %d repeatable events out of %d total events',
-                count($repeatableEvents),
-                count($dueEvents),
-            ));
-        }
-
-        if ($repeatableEvents !== []) {
-            $this->repeatEvents($repeatableEvents, $io, $verbose);
-        }
-
-        $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
-
-        if ($verbose) {
-            $io->success(sprintf('Scheduled events completed in %sms.', $runtime));
+            if ($this->maxRuns > 0 && $runCount >= $this->maxRuns && $executions === []) {
+                return static::CODE_SUCCESS;
+            }
         }
     }
 
     /**
-     * Run repeatable events in a tight loop for the rest of the minute.
+     * Build the `schedule run` command line spawned by the worker.
      *
-     * @param array<\Crustum\Scheduling\Event> $events The repeatable events
-     * @param \Cake\Console\ConsoleIo $io The console io
-     * @param bool $verbose Whether to show verbose output
+     * @param bool $verbose Whether the child should run verbosely
+     * @param bool $quiet Whether the child should run quietly
+     * @param string|null $runOutputFile File the child output is appended to
+     * @return string The command line
+     */
+    protected function buildRunCommand(bool $verbose = false, bool $quiet = false, ?string $runOutputFile = null): string
+    {
+        $command = CommandBuilder::getCakeCommandPrefix() . 'schedule run';
+
+        if ($verbose) {
+            $command .= ' --verbose';
+        }
+
+        if ($quiet) {
+            $command .= ' --quiet';
+        }
+
+        if ($runOutputFile !== null) {
+            $command .= ' >> ' . CommandBuilder::escapeArgument($runOutputFile) . ' 2>&1';
+        }
+
+        return $command;
+    }
+
+    /**
+     * Create (but do not start) a `schedule run` execution process.
+     *
+     * @param string $command The command line
+     * @return \Symfony\Component\Process\Process The execution process
+     */
+    protected function createRunProcess(string $command): Process
+    {
+        $cwd = defined('ROOT') ? ROOT : getcwd();
+
+        return Process::fromShellCommandline($command, $cwd !== false ? $cwd : null);
+    }
+
+    /**
+     * Sleep for a short period before the next worker tick.
+     *
      * @return void
      */
-    protected function repeatEvents(array $events, ConsoleIo $io, bool $verbose): void
+    protected function sleep(): void
     {
-        $startedAt = Chronos::now();
-        $endOfMinute = $startedAt->setTime(
-            (int)$startedAt->hour,
-            (int)$startedAt->minute,
-            59,
-            999_999,
+        usleep(100_000);
+    }
+
+    /**
+     * Listen for the signals that should terminate the worker.
+     *
+     * Receiving a signal only marks the worker to quit: in-flight
+     * executions are drained by the loop before it returns.
+     *
+     * @return void
+     */
+    protected function listenForSignals(): void
+    {
+        $this->bindSignals(
+            [Signal::SIGINT, Signal::SIGTERM, Signal::SIGQUIT],
+            function (int $signal): void {
+                $this->shouldQuit = true;
+            },
         );
-
-        if ($verbose) {
-            $io->info(sprintf(
-                'Running %d repeatable event(s) until %s...',
-                count($events),
-                $endOfMinute->format('H:i:s'),
-            ));
-            foreach ($events as $event) {
-                $io->info(sprintf('  - %s (repeat every %ds)', $event->getSummaryForDisplay(), $event->repeatSeconds));
-            }
-        }
-
-        while ($this->isRunning && Chronos::now()->lessThanOrEquals($endOfMinute)) {
-            $paused = Schedule::isPaused();
-
-            foreach ($events as $event) {
-                if (!$this->isRunning || Schedule::shouldInterrupt($startedAt)) {
-                    return;
-                }
-
-                if (!$event->shouldRepeatNow()) {
-                    continue;
-                }
-
-                if (Chronos::now()->greaterThan($endOfMinute)) {
-                    return;
-                }
-
-                if ($paused && !$event->runsWhenPaused()) {
-                    continue;
-                }
-
-                if ($event->shouldSkipDueToOverlapping()) {
-                    $event->skippedBecauseOverlapping = true;
-                    if ($verbose) {
-                        $io->info(sprintf(
-                            'Skipping repeatable [%s] - overlapping execution.',
-                            $event->getSummaryForDisplay(),
-                        ));
-                    }
-
-                    continue;
-                }
-
-                if (!$event->filtersPass()) {
-                    if ($verbose) {
-                        $io->info(sprintf(
-                            'Skipping repeatable [%s] - other filters did not pass.',
-                            $event->getSummaryForDisplay(),
-                        ));
-                    }
-
-                    continue;
-                }
-
-                if ($event->onOneServer) {
-                    $schedule = $this->getSchedule();
-                    if (!$schedule->serverShouldRun($event, Chronos::now())) {
-                        if ($verbose) {
-                            $io->info(sprintf(
-                                'Skipping repeatable [%s] because the command already ran on another server.',
-                                $event->getSummaryForDisplay(),
-                            ));
-                        }
-
-                        continue;
-                    }
-                }
-
-                $this->runEvent($event, $io, $verbose);
-            }
-
-            if (!$this->isRunning) {
-                break;
-            }
-
-            usleep(100_000);
-        }
-
-        if ($verbose) {
-            $runtime = round((microtime(true) - (float)$startedAt->getTimestamp()) * 1000.0, 2);
-            $io->info(sprintf('Repeatable events loop completed in %sms.', $runtime));
-        }
-    }
-
-    /**
-     * Run a single scheduled event.
-     *
-     * @param \Crustum\Scheduling\Event $event The event to run
-     * @param \Cake\Console\ConsoleIo $io The console io
-     * @param bool $verbose Whether to show verbose output
-     * @return void
-     */
-    protected function runEvent(Event $event, ConsoleIo $io, bool $verbose): void
-    {
-        $summary = $event->getSummaryForDisplay();
-
-        if ($verbose) {
-            $io->info(sprintf('Running scheduled command: %s', $summary));
-        }
-
-        $startedAt = microtime(true);
-
-        try {
-            $event->run();
-            $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
-
-            if ($verbose) {
-                $io->success(sprintf('Successfully ran scheduled command: %s (%sms)', $summary, $runtime));
-            }
-        } catch (Throwable $throwable) {
-            $io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $throwable->getMessage()));
-        }
-    }
-
-    /**
-     * Handle graceful termination signal.
-     *
-     * @param int $signal The signal received
-     * @param \Cake\Console\ConsoleIo $io The console io
-     * @return void
-     */
-    protected function handleGracefulTermination(int $signal, ConsoleIo $io): void
-    {
-        $io->out('');
-        $io->info('Received termination signal. Stopping scheduler worker...');
-
-        $this->isRunning = false;
     }
 }

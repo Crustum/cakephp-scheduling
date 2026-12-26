@@ -411,6 +411,30 @@ To stop an in-progress `schedule run` that is processing sub-minute (repeatable)
 bin/cake schedule interrupt
 ```
 
+<a name="maintenance-mode"></a>
+### Maintenance Mode
+
+CakePHP has no built-in down-for-maintenance state, so the plugin lets the host application define one through a callback. Register it once during application bootstrap (for example in `Application::bootstrap()`), so every `schedule run` and `schedule work` process evaluates the same signal:
+
+```php
+use Cake\Cache\Cache;
+use Crustum\Scheduling\Schedule;
+
+Schedule::setMaintenanceCallback(
+    static fn(): bool => (bool)Cache::read('maintenance', 'default')
+);
+```
+
+The callback receives no arguments and returns `true` while maintenance mode is active. It may consult any host-owned signal — a cache flag like the one above, the presence of a lock file, or a database row. Keep it cheap: it is evaluated for every due check. With no callback configured (the default), maintenance mode is always off and every due task runs.
+
+While maintenance mode is active, scheduled tasks are not due and will not run, unless a task is explicitly marked to run anyway:
+
+```php
+$schedule->command('emails send')->evenInMaintenanceMode();
+```
+
+If maintenance mode begins while a `schedule run` invocation is processing sub-minute (repeatable) tasks, those tasks stop for the rest of the current minute, except tasks marked with `evenInMaintenanceMode()`. Pass `null` to `Schedule::setMaintenanceCallback()` to disable maintenance mode again.
+
 <a name="monitoring"></a>
 ## Monitoring
 

@@ -8,18 +8,18 @@ use Cake\Event\Event as CakeEvent;
 use Cake\Event\EventManager;
 use Cake\Http\Client;
 use Cake\Log\Log;
+use Cake\Mailer\Mailer;
 use Closure;
 use Cron\CronExpression;
-use Crustum\Scheduling\Event\ScheduledTaskSkipped;
 use DateTimeInterface;
 use DateTimeZone;
 use LogicException;
-use ReflectionFunction;
-use ReflectionNamedType;
 use SignalHandler\Signal\Signal;
 use SignalHandler\Signal\SignalRegistry;
+use Stringable;
 use Symfony\Component\Process\Process;
 use Throwable;
+use UnitEnum;
 
 /**
  * Event
@@ -30,6 +30,11 @@ class Event
 {
     use ManageAttributesTrait;
     use ManageFrequenciesTrait;
+
+    /**
+     * Environment variable carrying the background execution start time.
+     */
+    public const STARTED_AT_ENV = 'SCHEDULING_STARTED_AT';
 
     /**
      * The command string.
@@ -82,6 +87,27 @@ class Event
     protected array $afterCallbacks = [];
 
     /**
+     * The output-aware callbacks to be run after the event is finished.
+     *
+     * @var array<callable>
+     */
+    protected array $afterCallbacksWithOutput = [];
+
+    /**
+     * The output-aware callbacks to be run after a successful event.
+     *
+     * @var array<callable>
+     */
+    protected array $successCallbacksWithOutput = [];
+
+    /**
+     * The output-aware callbacks to be run after a failed event.
+     *
+     * @var array<callable>
+     */
+    protected array $failureCallbacksWithOutput = [];
+
+    /**
      * The event mutex implementation.
      *
      * @var \Crustum\Scheduling\EventMutexInterface
@@ -117,13 +143,15 @@ class Event
      * @param string $command The command to execute
      * @param \DateTimeZone|string|null $timezone The timezone
      */
-    public function __construct(EventMutexInterface $mutex, string $command, DateTimeZone|string|null $timezone = null)
+    public function __construct(EventMutexInterface $mutex, string $command, DateTimeZone|UnitEnum|string|null $timezone = null)
     {
         $this->mutex = $mutex;
         $this->command = $command;
-        $this->timezone = $timezone;
+        $this->timezone = $timezone === null ? null : $this->normalizeTimezone($timezone);
 
         $this->output = $this->getDefaultOutput();
+
+        $this->applyStoreOutputConfig();
     }
 
     /**
@@ -139,18 +167,17 @@ class Event
     /**
      * Run the given event.
      *
-     * @return void
+     * @return mixed The exit code, or null when the event was skipped
      * @throws \Throwable
      */
-    public function run(): void
+    public function run(): mixed
     {
         $this->skippedBecauseOverlapping = false;
 
         if ($this->shouldSkipDueToOverlapping()) {
             $this->skippedBecauseOverlapping = true;
-            $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($this));
 
-            return;
+            return null;
         }
 
         $this->ensureMutexIsReleasedOnSignal();
@@ -167,6 +194,8 @@ class Event
         if (!$this->runInBackground) {
             $this->finish($exitCode);
         }
+
+        return $exitCode;
     }
 
     /**
@@ -219,10 +248,10 @@ class Event
         }
 
         if (!$this->lastChecked instanceof Chronos) {
-            return true;
+            return false;
         }
 
-        return $this->lastChecked->diffInSeconds() >= $this->repeatSeconds;
+        return $this->lastChecked->diffInSeconds(Chronos::now(), false) >= $this->repeatSeconds;
     }
 
     /**
@@ -251,10 +280,14 @@ class Event
      */
     protected function execute(): int
     {
+        $env = $this->runInBackground
+            ? [self::STARTED_AT_ENV => (string)microtime(true)]
+            : null;
+
         $process = Process::fromShellCommandline(
             $this->buildCommand(),
             ROOT,
-            null,
+            $env,
             null,
             null,
         );
@@ -299,6 +332,7 @@ class Event
 
         try {
             $this->callAfterCallbacks();
+            $this->callAfterCallbacksWithOutput();
         } finally {
             $this->removeMutex();
         }
@@ -329,44 +363,114 @@ class Event
     }
 
     /**
-     * Call the given event callback, injecting this event when type-hinted.
+     * Call the given event callback.
      *
      * @param callable $callback The callback
      * @return mixed
      */
     protected function callEventCallback(callable $callback): mixed
     {
-        if ($callback instanceof Closure) {
-            $parameters = $this->eventParametersForCallback($callback);
-            if ($parameters !== []) {
-                return $callback(...$parameters);
-            }
-        }
-
-        return call_user_func($callback);
+        return call_user_func_array($callback, $this->callbackArguments($callback));
     }
 
     /**
-     * Get event injection parameters for the given callback.
+     * Call an output-aware callback with the captured command output.
      *
-     * @param \Closure $callback The callback
-     * @return array<string, mixed>
+     * @param callable $callback The callback
+     * @return mixed
      */
-    protected function eventParametersForCallback(Closure $callback): array
+    protected function callOutputCallback(callable $callback): mixed
     {
-        $reflection = new ReflectionFunction($callback);
+        return call_user_func_array(
+            $callback,
+            $this->callbackArguments($callback, [], $this->capturedOutput()),
+        );
+    }
 
-        foreach ($reflection->getParameters() as $parameter) {
-            $type = $parameter->getType();
-            if ($type instanceof ReflectionNamedType && !$type->isBuiltin()) {
-                $typeName = $type->getName();
-                if (is_a($this, $typeName)) {
-                    return [$parameter->getName() => $this];
-                }
+    /**
+     * Call all output-aware after callbacks.
+     *
+     * @return void
+     */
+    protected function callAfterCallbacksWithOutput(): void
+    {
+        if (
+            $this->afterCallbacksWithOutput === []
+            && $this->successCallbacksWithOutput === []
+            && $this->failureCallbacksWithOutput === []
+        ) {
+            return;
+        }
+
+        foreach ($this->afterCallbacksWithOutput as $callback) {
+            $this->callOutputCallback($callback);
+        }
+
+        if ($this->exitCode === 0) {
+            foreach ($this->successCallbacksWithOutput as $callback) {
+                $this->callOutputCallback($callback);
             }
         }
 
-        return [];
+        if ($this->exitCode !== 0) {
+            foreach ($this->failureCallbacksWithOutput as $callback) {
+                $this->callOutputCallback($callback);
+            }
+        }
+    }
+
+    /**
+     * Get the captured command output as a stringable value.
+     *
+     * @return \Stringable The captured output
+     */
+    protected function capturedOutput(): Stringable
+    {
+        $contents = is_file($this->output) ? (string)file_get_contents($this->output) : '';
+
+        return new class ($contents) implements Stringable {
+            /**
+             * @param string $output The captured output
+             */
+            public function __construct(
+                private string $output,
+            ) {
+            }
+
+            /**
+             * @return string
+             */
+            public function __toString(): string
+            {
+                return $this->output;
+            }
+        };
+    }
+
+    /**
+     * Build the arguments for a callback invocation.
+     *
+     * Closures receive this event as the first argument (output-aware
+     * callbacks receive the captured output first and the event second);
+     * closures that declare no parameters simply ignore the extra
+     * arguments. Other callables receive the supplied parameters as-is.
+     *
+     * @param callable $callback The callback
+     * @param array<string|int, mixed> $parameters Supplied parameters by name or position
+     * @param \Stringable|null $output The captured output, when provided
+     * @return array<int, mixed> The positional arguments
+     */
+    protected function callbackArguments(callable $callback, array $parameters = [], ?Stringable $output = null): array
+    {
+        if ($output instanceof Stringable) {
+            return [$output, $this];
+        }
+
+        if ($callback instanceof Closure) {
+            return [$this];
+        }
+
+        return array_values($parameters);
     }
 
     /**
@@ -390,8 +494,8 @@ class Event
             return false;
         }
 
-        if ($this->repeatSeconds !== null) {
-            return $this->shouldRepeat();
+        if (Schedule::isInMaintenanceMode() && !$this->runsInMaintenanceMode()) {
+            return false;
         }
 
         return true;
@@ -434,33 +538,17 @@ class Event
     }
 
     /**
-     * Determine if the event should repeat based on the repeat seconds interval.
-     *
-     * @return bool True if should repeat
-     */
-    protected function shouldRepeat(): bool
-    {
-        if (!$this->lastChecked instanceof Chronos) {
-            return true;
-        }
-
-        $now = Chronos::now();
-        if ($this->timezone) {
-            $now = $now->setTimezone($this->timezone);
-        }
-
-        $secondsSinceLastCheck = $now->diffInSeconds($this->lastChecked, false);
-
-        return $secondsSinceLastCheck >= $this->repeatSeconds;
-    }
-
-    /**
      * Determine if the filters pass for the event.
      *
      * @return bool True if filters pass
      */
     public function filtersPass(): bool
     {
+        $this->lastChecked = Chronos::now();
+        if ($this->timezone) {
+            $this->lastChecked = $this->lastChecked->setTimezone($this->timezone);
+        }
+
         foreach ($this->filters as $callback) {
             if (!$this->callEventCallback($callback)) {
                 return false;
@@ -514,6 +602,20 @@ class Event
     }
 
     /**
+     * Register a callback to be called after the operation with the captured output.
+     *
+     * @param callable $callback The callback
+     * @return $this
+     */
+    public function thenWithOutput(callable $callback)
+    {
+        $this->ensureOutputIsBeingCaptured();
+        $this->afterCallbacksWithOutput[] = $callback;
+
+        return $this;
+    }
+
+    /**
      * Register a callback to be called if the operation succeeds.
      *
      * @param callable $callback The callback
@@ -529,6 +631,20 @@ class Event
     }
 
     /**
+     * Register a callback to be called if the operation succeeds, with the captured output.
+     *
+     * @param callable $callback The callback
+     * @return $this
+     */
+    public function onSuccessWithOutput(callable $callback)
+    {
+        $this->ensureOutputIsBeingCaptured();
+        $this->successCallbacksWithOutput[] = $callback;
+
+        return $this;
+    }
+
+    /**
      * Register a callback to be called if the operation fails.
      *
      * @param callable $callback The callback
@@ -541,6 +657,111 @@ class Event
                 $this->callEventCallback($callback);
             }
         });
+    }
+
+    /**
+     * Register a callback to be called if the operation fails, with the captured output.
+     *
+     * @param callable $callback The callback
+     * @return $this
+     */
+    public function onFailureWithOutput(callable $callback)
+    {
+        $this->ensureOutputIsBeingCaptured();
+        $this->failureCallbacksWithOutput[] = $callback;
+
+        return $this;
+    }
+
+    /**
+     * Ensure that the output of the command is stored on disk in a log file.
+     *
+     * @return $this
+     */
+    public function storeOutput()
+    {
+        $this->ensureOutputIsBeingCaptured();
+
+        return $this;
+    }
+
+    /**
+     * E-mail the results of the scheduled operation.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @param bool $onlyIfOutputExists Whether to send only when output exists
+     * @return $this
+     */
+    public function emailOutputTo(string|array $addresses, bool $onlyIfOutputExists = true)
+    {
+        $this->ensureOutputIsBeingCaptured();
+        $addresses = (array)$addresses;
+
+        return $this->then(function () use ($addresses, $onlyIfOutputExists): void {
+            $this->emailOutput(new Mailer(), $addresses, $onlyIfOutputExists);
+        });
+    }
+
+    /**
+     * E-mail the results of the scheduled operation if it produces output.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @return $this
+     */
+    public function emailWrittenOutputTo(string|array $addresses)
+    {
+        return $this->emailOutputTo($addresses, true);
+    }
+
+    /**
+     * E-mail the results of the scheduled operation if it fails.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @return $this
+     */
+    public function emailOutputOnFailure(string|array $addresses)
+    {
+        $this->ensureOutputIsBeingCaptured();
+        $addresses = (array)$addresses;
+
+        return $this->onFailure(function () use ($addresses): void {
+            $this->emailOutput(new Mailer(), $addresses, false);
+        });
+    }
+
+    /**
+     * E-mail the output of the event to the recipients.
+     *
+     * @param \Cake\Mailer\Mailer $mailer The mailer
+     * @param array<int, string> $addresses The recipient addresses
+     * @param bool $onlyIfOutputExists Whether to send only when output exists
+     * @return void
+     */
+    protected function emailOutput(Mailer $mailer, array $addresses, bool $onlyIfOutputExists = true): void
+    {
+        $text = is_file($this->output) ? (string)file_get_contents($this->output) : '';
+
+        if ($onlyIfOutputExists && $text === '') {
+            return;
+        }
+
+        $mailer->setTo($addresses)
+            ->setSubject($this->getEmailSubject())
+            ->deliver($text);
+    }
+
+    /**
+     * Get the e-mail subject line for output results.
+     *
+     * @return string
+     */
+    protected function getEmailSubject(): string
+    {
+        if ($this->description) {
+            return $this->description;
+        }
+
+        return sprintf('Scheduled Job Output For [%s]', $this->command);
     }
 
     /**
@@ -729,8 +950,38 @@ class Event
      */
     public function mutexName(): string
     {
+        $customName = $this->resolveCustomMutexName();
+        if ($customName !== null) {
+            return $customName;
+        }
+
         return 'schedule-'
             . sha1($this->expression . CommandBuilder::normalizeCommandForComparison($this->command ?? ''));
+    }
+
+    /**
+     * Resolve the mutex name from the custom resolver, when one is set.
+     *
+     * A closure resolver receives the event; a string resolver is called
+     * when it names a function and used as a literal name otherwise.
+     *
+     * @return string|null The custom mutex name, or null when no resolver is set
+     */
+    protected function resolveCustomMutexName(): ?string
+    {
+        if ($this->mutexNameResolver === null) {
+            return null;
+        }
+
+        if ($this->mutexNameResolver instanceof Closure) {
+            return (string)($this->mutexNameResolver)($this);
+        }
+
+        if (is_callable($this->mutexNameResolver)) {
+            return (string)call_user_func($this->mutexNameResolver, $this);
+        }
+
+        return $this->mutexNameResolver;
     }
 
     /**

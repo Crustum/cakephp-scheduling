@@ -7,6 +7,7 @@ use Cake\Command\Command;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Cake\Core\Configure;
 use Cake\ORM\TableRegistry;
 use Override;
 
@@ -43,7 +44,7 @@ class ScheduleMonitorPruneCommand extends Command
         return $parser
             ->addOption('days', [
                 'short' => 'd',
-                'help' => 'Days to keep (default: 7)',
+                'help' => 'Days to keep (uses Scheduling.delete_log_items_older_than_days config when omitted)',
             ]);
     }
 
@@ -57,8 +58,19 @@ class ScheduleMonitorPruneCommand extends Command
      */
     public function execute(Arguments $args, ConsoleIo $io)
     {
-        $days = $args->getOption('days');
-        $days = is_numeric($days) ? (int)$days : null;
+        $rawDays = $args->getOption('days');
+
+        if ($rawDays !== null) {
+            if (!is_numeric($rawDays) || (int)$rawDays < 0) {
+                $io->error('Days to keep must be a non-negative integer.');
+
+                return static::CODE_ERROR;
+            }
+
+            $days = (int)$rawDays;
+        } else {
+            $days = (int)Configure::read('Scheduling.delete_log_items_older_than_days', 30);
+        }
 
         /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTaskLogItemsTable $LogItems */
         $LogItems = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTaskLogItems');

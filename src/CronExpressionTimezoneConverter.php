@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Crustum\Scheduling;
 
 use Cake\Chronos\Chronos;
-use DateTimeImmutable;
 use DateTimeZone;
 use Throwable;
 
@@ -72,8 +71,8 @@ class CronExpressionTimezoneConverter
      *
      * Uses the offset in effect at the next run date so listings during
      * daylight saving transitions convert with the offset that applies
-     * when the event actually runs. Returns null when the offset differs
-     * between the next two runs (event straddles a DST transition).
+     * when the event actually runs, even when the following run falls
+     * in a different offset regime.
      *
      * @param \Crustum\Scheduling\Event $event The scheduled event
      * @param \DateTimeZone $eventTimezone The event timezone
@@ -87,26 +86,14 @@ class CronExpressionTimezoneConverter
     ): ?array {
         try {
             $at = $event->nextRunDate(Chronos::now())->toNative();
-            $nextAt = $event->nextRunDate(Chronos::now(), 1)->toNative();
         } catch (Throwable) {
             $at = Chronos::now()->toNative();
-            $nextAt = null;
         }
 
         $totalOffsetMinutes = intdiv(
             $displayTimezone->getOffset($at) - $eventTimezone->getOffset($at),
             60,
         );
-
-        if (
-            $nextAt instanceof DateTimeImmutable
-            && $totalOffsetMinutes !== intdiv(
-                $displayTimezone->getOffset($nextAt) - $eventTimezone->getOffset($nextAt),
-                60,
-            )
-        ) {
-            return null;
-        }
 
         return [$totalOffsetMinutes, intdiv($totalOffsetMinutes, 60), $totalOffsetMinutes % 60];
     }

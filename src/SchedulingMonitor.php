@@ -39,10 +39,7 @@ class SchedulingMonitor
             return 'cake-' . str_replace(' ', '-', $remainder);
         }
 
-        $parts = explode(' ', $command);
-        $baseName = basename($parts[0]);
-
-        return 'exec-' . $baseName;
+        return 'exec-' . $command;
     }
 
     /**
@@ -74,7 +71,7 @@ class SchedulingMonitor
      * @param string|null $command The command string
      * @return string
      */
-    public static function generateEventName(mixed $event, ?string $command): string
+    public static function generateEventName(mixed $event, ?string $command): ?string
     {
         if (!empty($event->getMonitorName())) {
             return self::limitMonitorName($event->getMonitorName());
@@ -85,11 +82,7 @@ class SchedulingMonitor
         }
 
         if (empty($command)) {
-            if ($event instanceof CallbackEvent) {
-                return self::limitMonitorName(self::EVENT_TYPE_CALLBACK . '-' . uniqid());
-            }
-
-            return self::EVENT_TYPE_UNKNOWN;
+            return null;
         }
 
         return self::limitMonitorName(self::generateNameFromCommand($command));

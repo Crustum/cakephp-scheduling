@@ -66,6 +66,7 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
         $io->info('Starting schedule sync...');
 
         $dryRun = $args->getOption('dry-run');
+        $keepOld = (bool)$args->getOption('keep-old');
 
         if ($dryRun) {
             $io->warning('DRY RUN MODE - No changes will be made');
@@ -76,10 +77,29 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
             $service = new ScheduleMonitorService($schedule);
 
             if ($dryRun) {
-                $io->info('DRY RUN: Would sync monitored tasks');
+                $preview = $service->previewSync($keepOld);
+
+                $io->info(sprintf(
+                    'Would create %d task(s): %s',
+                    count($preview['created']),
+                    $preview['created'] === [] ? 'none' : implode(', ', $preview['created']),
+                ));
+                $io->info(sprintf(
+                    'Would update %d task(s): %s',
+                    count($preview['updated']),
+                    $preview['updated'] === [] ? 'none' : implode(', ', $preview['updated']),
+                ));
+                $io->info(sprintf(
+                    'Would remove %d task(s): %s',
+                    count($preview['removed']),
+                    $preview['removed'] === [] ? 'none' : implode(', ', $preview['removed']),
+                ));
+                if ($preview['duplicates'] > 0) {
+                    $io->warning(sprintf('Skipped %d duplicate task(s) with names already in the schedule', $preview['duplicates']));
+                }
                 $io->success('DRY RUN completed');
             } else {
-                $result = $service->syncMonitoredTasks();
+                $result = $service->syncMonitoredTasks($keepOld);
 
                 $io->success(sprintf(
                     'Successfully synced %d tasks (%d created, %d updated, %d removed)',
@@ -88,6 +108,10 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
                     $result['updated'],
                     $result['removed'],
                 ));
+
+                if ($result['duplicates'] > 0) {
+                    $io->warning(sprintf('Skipped %d duplicate task(s) with names already in the schedule', $result['duplicates']));
+                }
             }
 
             return static::CODE_SUCCESS;
