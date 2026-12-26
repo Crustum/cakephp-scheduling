@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling;
 
+use Cake\Core\Configure;
+use Closure;
 use DateTimeZone;
 
 /**
@@ -108,7 +110,21 @@ trait ManageAttributesTrait
      *
      * @var string|null
      */
-    protected ?string $description = null;
+    public ?string $description = null;
+
+    /**
+     * The custom event mutex to use for overlap prevention, when set.
+     *
+     * @var \Crustum\Scheduling\EventMutexInterface|null
+     */
+    protected ?EventMutexInterface $overlapMutex = null;
+
+    /**
+     * The custom mutex name resolver, when set.
+     *
+     * @var \Closure|string|null
+     */
+    protected Closure|string|null $mutexNameResolver = null;
 
     /**
      * The custom monitor name for this event.
@@ -137,6 +153,13 @@ trait ManageAttributesTrait
      * @var bool
      */
     protected bool $storeOutputInDb = false;
+
+    /**
+     * Arbitrary metadata attributes carried by the event.
+     *
+     * @var array<string, mixed>
+     */
+    public array $attributes = [];
 
     /**
      * Set which user the command should run as.
@@ -197,6 +220,38 @@ trait ManageAttributesTrait
 
             return $this->mutex->exists($this, $customTtlSeconds);
         });
+    }
+
+    /**
+     * Specify a custom mutex implementation for preventing overlapping executions.
+     *
+     * @param \Crustum\Scheduling\EventMutexInterface $mutex The mutex implementation
+     * @return $this
+     */
+    public function preventOverlapsUsing(EventMutexInterface $mutex)
+    {
+        $this->overlapMutex = $mutex;
+
+        if (property_exists($this, 'mutex')) {
+            $this->mutex = $mutex;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Specify a custom resolver for the event mutex name.
+     *
+     * The resolver receives the event and returns the mutex name to use.
+     *
+     * @param \Closure|string $resolver The resolver
+     * @return $this
+     */
+    public function createMutexNameUsing(Closure|string $resolver)
+    {
+        $this->mutexNameResolver = $resolver;
+
+        return $this;
     }
 
     /**
@@ -300,6 +355,29 @@ trait ManageAttributesTrait
     }
 
     /**
+     * Set arbitrary metadata attributes on the event.
+     *
+     * @param array<string, mixed> $attributes The attributes to merge in
+     * @return $this
+     */
+    public function withAttributes(array $attributes = [])
+    {
+        $this->attributes = array_merge($this->attributes, $attributes);
+
+        return $this;
+    }
+
+    /**
+     * Get the arbitrary metadata attributes carried by the event.
+     *
+     * @return array<string, mixed>
+     */
+    public function getAttributes(): array
+    {
+        return $this->attributes;
+    }
+
+    /**
      * Set a custom monitor name for this event.
      *
      * @param string $monitorName The monitor name
@@ -359,7 +437,44 @@ trait ManageAttributesTrait
     {
         $this->storeOutputInDb = $store;
 
+        if ($store) {
+            $this->ensureOutputIsBeingCaptured();
+        }
+
         return $this;
+    }
+
+    /**
+     * Apply the global store-output configuration, when enabled.
+     *
+     * @return void
+     */
+    protected function applyStoreOutputConfig(): void
+    {
+        if ((bool)Configure::read('Scheduling.store_output_in_db', false)) {
+            $this->storeOutputInDb = true;
+            $this->ensureOutputIsBeingCaptured();
+        }
+    }
+
+    /**
+     * Redirect output to a log file when it is still at the default location.
+     *
+     * @return void
+     */
+    protected function ensureOutputIsBeingCaptured(): void
+    {
+        if (!method_exists($this, 'mutexName')) {
+            return;
+        }
+
+        $defaultOutput = method_exists($this, 'getDefaultOutput') ? $this->getDefaultOutput() : null;
+        $output = $this->output ?? $defaultOutput;
+
+        if ($output === $defaultOutput) {
+            $logDirectory = defined('LOGS') ? LOGS : TMP;
+            $this->output = $logDirectory . 'schedule-' . sha1($this->mutexName()) . '.log';
+        }
     }
 
     /**

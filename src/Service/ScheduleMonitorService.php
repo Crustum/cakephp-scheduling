@@ -6,6 +6,7 @@ namespace Crustum\Scheduling\Service;
 use Cake\Core\Configure;
 use Cake\ORM\TableRegistry;
 use Crustum\Scheduling\Event;
+use Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable;
 use Crustum\Scheduling\Schedule;
 use Crustum\Scheduling\SchedulingMonitor;
 use DateTimeZone;
@@ -39,27 +40,20 @@ class ScheduleMonitorService
     /**
      * Sync monitored tasks with the database.
      *
+     * @param bool $keepOld Whether to keep monitored tasks that are no longer in the schedule
      * @return array<string, mixed> Sync results
      */
-    public function syncMonitoredTasks(): array
+    public function syncMonitoredTasks(bool $keepOld = false): array
     {
         /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $monitoredTasksTable */
         $monitoredTasksTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
 
-        $events = $this->schedule->events();
-        $currentNames = [];
-        $syncedCount = 0;
+        [$taskDataByName, $duplicates] = $this->collectTaskData();
+
         $createdCount = 0;
         $updatedCount = 0;
 
-        foreach ($events as $event) {
-            $taskData = $this->extractEventData($event);
-            if (!$taskData) {
-                continue;
-            }
-
-            $currentNames[] = $taskData['name'];
-
+        foreach ($taskDataByName as $taskData) {
             $existingTask = $monitoredTasksTable->find()
                 ->where(['name' => $taskData['name']])
                 ->first();
@@ -73,28 +67,106 @@ class ScheduleMonitorService
                 $monitoredTasksTable->saveOrFail($newTask);
                 $createdCount++;
             }
-
-            $syncedCount++;
         }
 
-        if ($currentNames !== []) {
-            $oldTasks = $monitoredTasksTable->find()
-                ->whereNotInList('name', $currentNames)
-                ->toArray();
-        } else {
-            $oldTasks = $monitoredTasksTable->find()->toArray();
-        }
+        $removedCount = 0;
+        if (!$keepOld) {
+            $oldTasks = $this->findStaleTasks($monitoredTasksTable, array_keys($taskDataByName));
 
-        foreach ($oldTasks as $oldTask) {
-            $monitoredTasksTable->delete($oldTask);
+            foreach ($oldTasks as $oldTask) {
+                if ($monitoredTasksTable->delete($oldTask)) {
+                    $removedCount++;
+                }
+            }
         }
 
         return [
-            'synced' => $syncedCount,
+            'synced' => count($taskDataByName),
             'created' => $createdCount,
             'updated' => $updatedCount,
-            'removed' => count($oldTasks),
+            'removed' => $removedCount,
+            'duplicates' => $duplicates,
         ];
+    }
+
+    /**
+     * Preview a sync without modifying the database.
+     *
+     * @param bool $keepOld Whether old tasks would be kept
+     * @return array<string, mixed> Preview with created/updated/removed name lists
+     */
+    public function previewSync(bool $keepOld = false): array
+    {
+        /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $monitoredTasksTable */
+        $monitoredTasksTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+
+        [$taskDataByName, $duplicates] = $this->collectTaskData();
+
+        $currentNames = array_keys($taskDataByName);
+        $existingNames = $monitoredTasksTable->find()
+            ->select(['name'])
+            ->all()
+            ->extract('name')
+            ->toArray();
+
+        $removed = [];
+        if (!$keepOld) {
+            $removed = array_values(array_diff($existingNames, $currentNames));
+        }
+
+        return [
+            'created' => array_values(array_diff($currentNames, $existingNames)),
+            'updated' => array_values(array_intersect($currentNames, $existingNames)),
+            'removed' => $removed,
+            'duplicates' => $duplicates,
+        ];
+    }
+
+    /**
+     * Collect the monitoring data for all monitored events, keyed by task name.
+     *
+     * The first event wins when several events resolve to the same monitor name.
+     *
+     * @return array{0: array<string, array<string, mixed>>, 1: int} Task data by name and duplicate count
+     */
+    protected function collectTaskData(): array
+    {
+        $taskDataByName = [];
+        $duplicates = 0;
+
+        foreach ($this->schedule->events() as $event) {
+            $taskData = $this->extractEventData($event);
+            if (!$taskData) {
+                continue;
+            }
+
+            if (isset($taskDataByName[$taskData['name']])) {
+                $duplicates++;
+                continue;
+            }
+
+            $taskDataByName[$taskData['name']] = $taskData;
+        }
+
+        return [$taskDataByName, $duplicates];
+    }
+
+    /**
+     * Find monitored tasks that are no longer in the schedule.
+     *
+     * @param \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $monitoredTasksTable The table
+     * @param array<int, string> $currentNames Names in the current schedule
+     * @return array<\Cake\Datasource\EntityInterface> Stale task entities
+     */
+    protected function findStaleTasks(MonitoredScheduledTasksTable $monitoredTasksTable, array $currentNames): array
+    {
+        if ($currentNames !== []) {
+            return $monitoredTasksTable->find()
+                ->whereNotInList('name', $currentNames)
+                ->toArray();
+        }
+
+        return $monitoredTasksTable->find()->toArray();
     }
 
     /**
@@ -118,6 +190,10 @@ class ScheduleMonitorService
             }
 
             $name = SchedulingMonitor::generateEventName($event, $command);
+            if ($name === null) {
+                return null;
+            }
+
             $cronExpression = $this->getCronExpression($event);
             if (!$cronExpression) {
                 return null;

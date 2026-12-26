@@ -8,10 +8,14 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\Core\Configure;
+use Closure;
+use Cron\CronExpression;
 use Crustum\Scheduling\CallbackEvent;
+use Crustum\Scheduling\CommandBuilder;
 use Crustum\Scheduling\CronExpressionTimezoneConverter;
 use Crustum\Scheduling\Event;
 use DateTimeZone;
+use ReflectionFunction;
 
 /**
  * Schedule List Command
@@ -56,6 +60,11 @@ class ScheduleListCommand extends BaseSchedulerCommand
                 'help' => 'Output the scheduled events as JSON',
                 'boolean' => true,
                 'default' => false,
+            ])
+            ->addOption('next', [
+                'help' => 'Sort the listed tasks by their next due date',
+                'boolean' => true,
+                'default' => false,
             ]);
 
         return $parser;
@@ -87,6 +96,14 @@ class ScheduleListCommand extends BaseSchedulerCommand
 
         $displayTimezone = $this->resolveDisplayTimezone($args);
 
+        if ((bool)$args->getOption('next')) {
+            usort(
+                $events,
+                fn(Event $a, Event $b): int => $this->getNextDueDateForEvent($a, $displayTimezone)
+                    <=> $this->getNextDueDateForEvent($b, $displayTimezone),
+            );
+        }
+
         if ((bool)$args->getOption('json')) {
             $this->displayJson($events, $io, $args, $displayTimezone);
 
@@ -100,10 +117,10 @@ class ScheduleListCommand extends BaseSchedulerCommand
         $index = 0;
 
         foreach ($events as $event) {
+            $index++;
             $expressions = CronExpressionTimezoneConverter::forEvent($event, $displayTimezone);
 
             foreach ($expressions as $expression) {
-                $index++;
                 $this->displayEvent($event, $index, $io, $verbose, $expression, $displayTimezone);
             }
         }
@@ -142,18 +159,16 @@ class ScheduleListCommand extends BaseSchedulerCommand
     {
         $rows = [];
 
+        $verbose = (bool)$args->getOption('verbose');
+
         foreach ($events as $event) {
             $timezone = $args->getOption('timezone') !== null
                 ? $displayTimezone
                 : CronExpressionTimezoneConverter::resolveEventTimezone($event, $displayTimezone);
 
-            $nextDueDate = $event->nextRunDate(Chronos::now())->setTimezone($timezone);
+            $nextDueDate = $this->getNextDueDateForEvent($event, $timezone);
 
-            if ($event instanceof CallbackEvent) {
-                $command = $event->getSummaryForDisplay();
-            } else {
-                $command = $event->command ?? '';
-            }
+            $command = $this->resolveListCommand($event, $verbose);
 
             foreach (CronExpressionTimezoneConverter::forEvent($event, $timezone) as $expression) {
                 $rows[] = [
@@ -192,9 +207,11 @@ class ScheduleListCommand extends BaseSchedulerCommand
         string $expression,
         DateTimeZone $displayTimezone,
     ): void {
-        $summary = $event->getSummaryForDisplay();
+        $summary = $event instanceof CallbackEvent
+            ? $this->resolveCallbackCommand($event)
+            : $event->getSummaryForDisplay();
         $repeatExpression = $this->getRepeatExpression($event);
-        $nextRun = $event->nextRunDate()->setTimezone($displayTimezone);
+        $nextRun = $this->getNextDueDateForEvent($event, $displayTimezone);
 
         $io->out(sprintf('<info>%d.</info> %s', $index, $summary));
         $io->out(sprintf('    Expression: %s%s', $expression, $repeatExpression));
@@ -254,6 +271,120 @@ class ScheduleListCommand extends BaseSchedulerCommand
         if ($event->output !== $event->getDefaultOutput()) {
             $io->out(sprintf('    Output: %s', $event->output));
         }
+    }
+
+    /**
+     * Resolve the command text for list output.
+     *
+     * Callback events use their display summary with closure locations
+     * expanded; other events use the stored command, normalized to a stable
+     * form unless verbose output was requested.
+     *
+     * @param \Crustum\Scheduling\Event $event The event
+     * @param bool $verbose Whether verbose output was requested
+     * @return string The command text
+     */
+    protected function resolveListCommand(Event $event, bool $verbose): string
+    {
+        if ($event instanceof CallbackEvent) {
+            return $this->resolveCallbackCommand($event);
+        }
+
+        $command = $event->command ?? '';
+
+        return $verbose ? $command : CommandBuilder::normalizeCommandForComparison($command);
+    }
+
+    /**
+     * Resolve the display command for a callback event.
+     *
+     * Anonymous callbacks are reported by their definition location so
+     * several callbacks stay distinguishable in list output.
+     *
+     * @param \Crustum\Scheduling\CallbackEvent $event The callback event
+     * @return string The command text
+     */
+    protected function resolveCallbackCommand(CallbackEvent $event): string
+    {
+        $summary = $event->getSummaryForDisplay();
+
+        if (!in_array($summary, ['Closure', 'Callback'], true)) {
+            return $summary;
+        }
+
+        return 'Closure at: ' . $this->getClosureLocation($event);
+    }
+
+    /**
+     * Get the file and line location of a callback event's callback.
+     *
+     * @param \Crustum\Scheduling\CallbackEvent $event The callback event
+     * @return string The location text
+     */
+    protected function getClosureLocation(CallbackEvent $event): string
+    {
+        $callback = $event->getCallback();
+
+        if ($callback instanceof Closure) {
+            $function = new ReflectionFunction($callback);
+            $fileName = (string)($function->getFileName() ?: '');
+            if (defined('ROOT') && str_starts_with($fileName, ROOT . DIRECTORY_SEPARATOR)) {
+                $fileName = substr($fileName, strlen(ROOT) + 1);
+            }
+
+            return sprintf('%s:%d', $fileName, $function->getStartLine());
+        }
+
+        if (is_string($callback)) {
+            return $callback;
+        }
+
+        if (is_array($callback)) {
+            $className = is_string($callback[0]) ? $callback[0] : $callback[0]::class;
+
+            return sprintf('%s::%s', $className, $callback[1]);
+        }
+
+        return sprintf('%s::__invoke', $callback::class);
+    }
+
+    /**
+     * Get the next due date for an event in the display timezone.
+     *
+     * Repeatable events whose current minute is active report the next
+     * repeat slot within the minute instead of the next cron occurrence.
+     *
+     * @param \Crustum\Scheduling\Event $event The event
+     * @param \DateTimeZone $timezone The display timezone
+     * @return \Cake\Chronos\Chronos The next due date
+     */
+    protected function getNextDueDateForEvent(Event $event, DateTimeZone $timezone): Chronos
+    {
+        $eventTimezone = $event->timezone instanceof DateTimeZone
+            ? $event->timezone
+            : new DateTimeZone(is_string($event->timezone) && $event->timezone !== '' ? $event->timezone : date_default_timezone_get());
+        $now = Chronos::now()->setTimezone($eventTimezone);
+        $expression = new CronExpression($event->getExpression());
+
+        $nextDueDate = Chronos::instance($expression->getNextRunDate($now))->setTimezone($timezone);
+
+        if (!$event->isRepeatable()) {
+            return $nextDueDate;
+        }
+
+        $previousDueDate = Chronos::instance(
+            $expression->getPreviousRunDate($now, 0, true),
+        )->setTimezone($timezone);
+
+        $startOfMinute = $now->setTime((int)$now->format('H'), (int)$now->format('i'), 0, 0);
+        if ($startOfMinute->getTimestamp() !== $previousDueDate->getTimestamp()) {
+            return $nextDueDate;
+        }
+
+        $repeatSeconds = (int)$event->repeatSeconds;
+        $ceilTimestamp = (int)ceil(((int)$now->format('U') + 0.999999) / $repeatSeconds) * $repeatSeconds;
+
+        return Chronos::createFromTimestamp($ceilTimestamp)->setTimezone($timezone);
     }
 
     /**

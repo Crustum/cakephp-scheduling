@@ -44,6 +44,14 @@ class SchedulingMonitorTest extends TestCase
         $this->assertSame(SchedulingMonitor::MAX_NAME_LENGTH, mb_strlen($name));
     }
 
+    public function testGenerateNameFromCommandDistinguishesExecScripts(): void
+    {
+        $first = SchedulingMonitor::generateNameFromCommand('php a.php');
+        $second = SchedulingMonitor::generateNameFromCommand('php b.php');
+
+        $this->assertNotSame($first, $second);
+    }
+
     public function testGenerateEventNameTruncatesCommandDerivedName(): void
     {
         $longCommand = 'php ' . str_repeat('x', SchedulingMonitor::MAX_NAME_LENGTH);

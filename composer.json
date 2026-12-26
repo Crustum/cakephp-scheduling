@@ -6,6 +6,7 @@
     "require": {
         "php": ">=8.2",
         "cakephp/cakephp": "^5.4",
+        "crustum/prompts": "^1.2",
         "dragonmantank/cron-expression": "^3.3.2",
         "symfony/process": "^6.0 | ^7.0 | ^8.0",
         "skie/signal_handler": "^1.0"

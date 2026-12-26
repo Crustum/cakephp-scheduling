@@ -13,6 +13,7 @@ use Cake\Core\PluginApplicationInterface;
 use Cake\Event\EventManager;
 use Cake\Lock\Engine\FileLockEngine;
 use Cake\Lock\Lock;
+use Crustum\Prompts\PromptsPlugin;
 use Crustum\Scheduling\Command\ScheduleClearCacheCommand;
 use Crustum\Scheduling\Command\ScheduleFinishCommand;
 use Crustum\Scheduling\Command\ScheduleInterruptCommand;
@@ -71,6 +72,10 @@ class SchedulingPlugin extends BasePlugin
         }
 
         EventManager::instance()->on(new ScheduleMonitorListener());
+
+        if (class_exists(PromptsPlugin::class)) {
+            (new PromptsPlugin())->bootstrap($app);
+        }
     }
 
     /**
@@ -91,6 +96,7 @@ class SchedulingPlugin extends BasePlugin
         $commands->add(ScheduleListCommand::defaultName(), ScheduleListCommand::class);
         $commands->add(SchedulePauseCommand::defaultName(), SchedulePauseCommand::class);
         $commands->add(ScheduleResumeCommand::defaultName(), ScheduleResumeCommand::class);
+        $commands->add('schedule continue', ScheduleResumeCommand::class);
         $commands->add(ScheduleInterruptCommand::defaultName(), ScheduleInterruptCommand::class);
 
         $commands->add(ScheduleMonitorSyncCommand::defaultName(), ScheduleMonitorSyncCommand::class);

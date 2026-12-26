@@ -224,7 +224,7 @@ class CronExpressionTimezoneConverterTest extends TestCase
         }
     }
 
-    public function testExpressionTimezoneConversionFallsBackAcrossDstTransition(): void
+    public function testExpressionTimezoneConversionAcrossDstTransitionUsesOffsetAtNextRunDate(): void
     {
         Chronos::setTestNow('2024-10-26 22:30:00 UTC');
 
@@ -234,7 +234,23 @@ class CronExpressionTimezoneConverterTest extends TestCase
 
             $converted = CronExpressionTimezoneConverter::forEvent($event, new DateTimeZone('UTC'));
 
-            $this->assertSame(['0 0,2 * * *'], $converted);
+            $this->assertSame(['0 1,23 * * *'], $converted);
+        } finally {
+            Chronos::setTestNow('2026-01-15 12:00:00');
+        }
+    }
+
+    public function testExpressionTimezoneConversionForMonthlyEventWhoseNextRunsStraddleDstTransition(): void
+    {
+        Chronos::setTestNow('2024-09-15 UTC');
+
+        try {
+            $event = new Event(new CacheEventMutex(), 'php foo');
+            $event->cron('0 9 1 * *')->timezone('Europe/London');
+
+            $converted = CronExpressionTimezoneConverter::forEvent($event, new DateTimeZone('UTC'));
+
+            $this->assertSame(['0 8 1 * *'], $converted);
         } finally {
             Chronos::setTestNow('2026-01-15 12:00:00');
         }

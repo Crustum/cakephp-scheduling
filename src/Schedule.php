@@ -9,11 +9,16 @@ use Cake\Cache\Cache;
 use Cake\Chronos\Chronos;
 use Cake\Core\Configure;
 use Cake\Event\EventManager;
+use Cake\Log\Log;
 use Closure;
+use Crustum\Scheduling\Command\BaseSchedulerCommand;
+use Crustum\Scheduling\Event\SchedulePaused;
+use Crustum\Scheduling\Event\ScheduleResumed;
 use DateInterval;
 use DateTimeInterface;
 use DateTimeZone;
 use RuntimeException;
+use Throwable;
 use UnitEnum;
 
 /**
@@ -104,6 +109,13 @@ class Schedule
     public static bool $interruptible = true;
 
     /**
+     * The callback reporting whether maintenance mode is currently active.
+     *
+     * @var \Closure|null
+     */
+    protected static ?Closure $maintenanceCallback = null;
+
+    /**
      * Indicates if every event should only run on one server for each cron expression.
      *
      * @var bool
@@ -132,11 +144,11 @@ class Schedule
      * @param \Crustum\Scheduling\SchedulingMutexInterface|null $schedulingMutex The scheduling mutex
      */
     public function __construct(
-        DateTimeZone|string|null $timezone = null,
+        DateTimeZone|UnitEnum|string|null $timezone = null,
         ?EventMutexInterface $eventMutex = null,
         ?SchedulingMutexInterface $schedulingMutex = null,
     ) {
-        $this->timezone = $timezone;
+        $this->timezone = $timezone instanceof UnitEnum ? $this->enumToString($timezone) : $timezone;
         $this->eventMutex = $eventMutex ?? new CacheEventMutex();
         $this->schedulingMutex = $schedulingMutex ?? new CacheSchedulingMutex();
     }
@@ -171,6 +183,11 @@ class Schedule
      */
     public function command(string $command, array $parameters = []): Event
     {
+        $remainder = CommandBuilder::stripCakeCommandPrefix($command);
+        if ($remainder !== null) {
+            $command = trim($remainder);
+        }
+
         if ($parameters !== []) {
             $command .= ' ' . $this->compileParameters($parameters);
         }
@@ -231,16 +248,18 @@ class Schedule
      */
     protected function mergePendingAttributes(Event $event): void
     {
-        if ($this->groupStack !== []) {
-            $group = end($this->groupStack);
-
-            $group->mergeAttributes($event);
-        }
-
         if (isset($this->attributes)) {
             $this->attributes->mergeAttributes($event);
 
             $this->attributes = null;
+
+            return;
+        }
+
+        if ($this->groupStack !== []) {
+            $group = end($this->groupStack);
+
+            $group->mergeAttributes($event);
         }
     }
 
@@ -305,11 +324,7 @@ class Schedule
      */
     protected function escapeArgument(string $argument): string
     {
-        if (DIRECTORY_SEPARATOR === '\\') {
-            return '"' . str_replace('"', '""', $argument) . '"';
-        }
-
-        return "'" . str_replace("'", "'\"'\"'", $argument) . "'";
+        return CommandBuilder::escapeArgument($argument);
     }
 
     /**
@@ -321,7 +336,9 @@ class Schedule
      */
     public function serverShouldRun(Event $event, DateTimeInterface $time): bool
     {
-        return $this->mutexCache[$event->mutexName()] ??= $this->schedulingMutex->create($event, $time);
+        $cacheKey = $event->mutexName() . $time->format('Hi');
+
+        return $this->mutexCache[$cacheKey] ??= $this->schedulingMutex->create($event, $time);
     }
 
     /**
@@ -355,6 +372,43 @@ class Schedule
     }
 
     /**
+     * Configure the callback reporting whether maintenance mode is active.
+     *
+     * The callback receives no arguments and returns true while the
+     * application is in maintenance mode. It may consult any host-owned
+     * signal (a cache flag, a lock file, a database row, ...); keep it
+     * cheap, as it is evaluated for every due check. Passing null (the
+     * default) disables maintenance mode entirely.
+     *
+     * @param callable|null $callback The maintenance callback, or null to disable
+     * @return void
+     */
+    public static function setMaintenanceCallback(?callable $callback): void
+    {
+        static::$maintenanceCallback = $callback === null ? null : Closure::fromCallable($callback);
+    }
+
+    /**
+     * Determine whether maintenance mode is currently active.
+     *
+     * @return bool True when a maintenance callback is configured and reports active
+     */
+    public static function isInMaintenanceMode(): bool
+    {
+        if (!static::$maintenanceCallback instanceof Closure) {
+            return false;
+        }
+
+        try {
+            return (bool)(static::$maintenanceCallback)();
+        } catch (Throwable $throwable) {
+            Log::error(sprintf('Maintenance callback failed: %s', $throwable->getMessage()));
+
+            return false;
+        }
+    }
+
+    /**
      * Disable pause and interrupt cache polling for this process.
      *
      * @return void
@@ -378,21 +432,31 @@ class Schedule
     /**
      * Pause scheduled task processing.
      *
+     * @param \Crustum\Scheduling\Command\BaseSchedulerCommand|null $subject The dispatching command, when called from one
      * @return void
      */
-    public static function pause(): void
+    public static function pause(?BaseSchedulerCommand $subject = null): void
     {
+        if (!static::$pausable) {
+            return;
+        }
+
         Cache::write(static::PAUSED_CACHE_KEY, true, static::controlCacheStore());
+
+        EventManager::instance()->dispatch(new SchedulePaused($subject));
     }
 
     /**
      * Resume scheduled task processing.
      *
+     * @param \Crustum\Scheduling\Command\BaseSchedulerCommand|null $subject The dispatching command, when called from one
      * @return void
      */
-    public static function resume(): void
+    public static function resume(?BaseSchedulerCommand $subject = null): void
     {
         Cache::delete(static::PAUSED_CACHE_KEY, static::controlCacheStore());
+
+        EventManager::instance()->dispatch(new ScheduleResumed($subject));
     }
 
     /**
@@ -402,6 +466,10 @@ class Schedule
      */
     public static function interrupt(): void
     {
+        if (!static::$interruptible) {
+            return;
+        }
+
         Cache::write(
             static::INTERRUPT_CACHE_KEY,
             self::timestampMs(Chronos::now()),
@@ -429,10 +497,10 @@ class Schedule
      * Anchored to the given start time so a signal broadcast after the run
      * started interrupts it, while a stale signal from an earlier run does not.
      *
-     * @param \DateTimeInterface|null $since The run start time (defaults to now)
+     * @param \DateTimeInterface $since The run start time to compare against
      * @return bool
      */
-    public static function shouldInterrupt(?DateTimeInterface $since = null): bool
+    public static function shouldInterrupt(DateTimeInterface $since): bool
     {
         if (!static::$interruptible) {
             return false;
@@ -441,7 +509,7 @@ class Schedule
         $interruptedAt = Cache::read(static::INTERRUPT_CACHE_KEY, static::controlCacheStore());
 
         return is_numeric($interruptedAt)
-                && (int)$interruptedAt >= self::timestampMs($since ?? Chronos::now());
+                && (int)$interruptedAt >= self::timestampMs($since);
     }
 
     /**
@@ -520,6 +588,16 @@ class Schedule
         }
 
         $listener = static function ($event) use ($thresholdMs, $handler): void {
+            $task = $event->getData('event');
+            if (
+                $event->getName() === 'Scheduling.ScheduledTaskFinished'
+                && $task !== null
+                && ($task->exitCode ?? 0) !== 0
+                && !$task->runInBackground
+            ) {
+                return;
+            }
+
             $runtime = $event->getData('runtime');
             if (!is_numeric($runtime) || (float)$runtime <= $thresholdMs) {
                 return;

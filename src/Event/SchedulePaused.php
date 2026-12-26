@@ -18,9 +18,9 @@ class SchedulePaused extends Event
     /**
      * Create a new event instance.
      *
-     * @param \Crustum\Scheduling\Command\BaseSchedulerCommand $subject The command that paused the schedule
+     * @param \Crustum\Scheduling\Command\BaseSchedulerCommand|null $subject The command that paused the schedule, when dispatched from a command
      */
-    public function __construct(BaseSchedulerCommand $subject)
+    public function __construct(?BaseSchedulerCommand $subject = null)
     {
         parent::__construct('Scheduling.SchedulePaused', $subject);
     }
