@@ -10,6 +10,9 @@ use Cake\Chronos\Chronos;
 use Cake\Core\Configure;
 use Cake\Event\EventManager;
 use Closure;
+use Crustum\Scheduling\Command\BaseSchedulerCommand;
+use Crustum\Scheduling\Event\SchedulePaused;
+use Crustum\Scheduling\Event\ScheduleResumed;
 use DateInterval;
 use DateTimeInterface;
 use DateTimeZone;
@@ -395,25 +398,31 @@ class Schedule
     /**
      * Pause scheduled task processing.
      *
+     * @param \Crustum\Scheduling\Command\BaseSchedulerCommand|null $subject The dispatching command, when called from one
      * @return void
      */
-    public static function pause(): void
+    public static function pause(?BaseSchedulerCommand $subject = null): void
     {
         if (!static::$pausable) {
             return;
         }
 
         Cache::write(static::PAUSED_CACHE_KEY, true, static::controlCacheStore());
+
+        EventManager::instance()->dispatch(new SchedulePaused($subject));
     }
 
     /**
      * Resume scheduled task processing.
      *
+     * @param \Crustum\Scheduling\Command\BaseSchedulerCommand|null $subject The dispatching command, when called from one
      * @return void
      */
-    public static function resume(): void
+    public static function resume(?BaseSchedulerCommand $subject = null): void
     {
         Cache::delete(static::PAUSED_CACHE_KEY, static::controlCacheStore());
+
+        EventManager::instance()->dispatch(new ScheduleResumed($subject));
     }
 
     /**

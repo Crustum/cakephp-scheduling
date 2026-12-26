@@ -81,6 +81,33 @@ class SchedulePauseResumeCommandTest extends TestCase
         }
     }
 
+    public function testStaticPauseAndResumeDispatchEvents(): void
+    {
+        $captured = [];
+        $listener = function ($event) use (&$captured): void {
+            $captured[] = $event->getName();
+        };
+        $manager = EventManager::instance();
+        $manager->on('Scheduling.SchedulePaused', $listener);
+        $manager->on('Scheduling.ScheduleResumed', $listener);
+
+        try {
+            Schedule::pause();
+            $this->assertTrue(Schedule::isPaused());
+
+            Schedule::resume();
+            $this->assertFalse(Schedule::isPaused());
+
+            $this->assertSame(
+                ['Scheduling.SchedulePaused', 'Scheduling.ScheduleResumed'],
+                $captured,
+            );
+        } finally {
+            $manager->off('Scheduling.SchedulePaused', $listener);
+            $manager->off('Scheduling.ScheduleResumed', $listener);
+        }
+    }
+
     public function testContinueAliasResumesSchedule(): void
     {
         $this->exec('schedule pause');
