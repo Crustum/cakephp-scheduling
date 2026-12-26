@@ -9,6 +9,7 @@ use Cake\ORM\TableRegistry;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
 use Crustum\Scheduling\Event;
+use Crustum\Scheduling\Event\ScheduledBackgroundTaskFinished;
 use Crustum\Scheduling\Event\ScheduledTaskFailed;
 use Crustum\Scheduling\Event\ScheduledTaskFinished;
 use Crustum\Scheduling\Event\ScheduledTaskSkipped;
@@ -318,5 +319,94 @@ class ScheduleMonitorListenerTest extends TestCase
         $this->assertArrayNotHasKey('output', $meta);
 
         unlink($outputFile);
+    }
+
+    public function testForegroundFinishedForBackgroundTaskIsIgnored(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $taskName = 'test-bg-launch-' . uniqid();
+        $task = $table->newEntity([
+            'name' => $taskName,
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+        ]);
+        $table->saveOrFail($task);
+
+        $mutex = $this->createStub(EventMutexInterface::class);
+        $scheduledEvent = new Event($mutex, 'test:command');
+        $scheduledEvent->useMonitoring()->monitorName($taskName);
+        $scheduledEvent->runInBackground = true;
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+        $this->eventManager->dispatch(new ScheduledTaskFinished($command, $scheduledEvent, 1.5));
+
+        $updatedTask = $table->getByName($taskName);
+        $this->assertNotNull($updatedTask);
+        $this->assertNull($updatedTask->get('last_finished'));
+    }
+
+    public function testBackgroundTaskFinishedMarksFailedWithRealExitCode(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $taskName = 'test-bg-failed-' . uniqid();
+        $task = $table->newEntity([
+            'name' => $taskName,
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+        ]);
+        $table->saveOrFail($task);
+
+        $mutex = $this->createStub(EventMutexInterface::class);
+        $scheduledEvent = new Event($mutex, 'test:command');
+        $scheduledEvent->useMonitoring()->monitorName($taskName);
+        $scheduledEvent->runInBackground = true;
+        $scheduledEvent->exitCode = 7;
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+        $this->eventManager->dispatch(new ScheduledBackgroundTaskFinished($command, $scheduledEvent, 2.5));
+
+        $updatedTask = $table->getByName($taskName);
+        $this->assertNotNull($updatedTask);
+        $this->assertNotNull($updatedTask->get('last_failed'));
+        $this->assertNull($updatedTask->get('last_finished'));
+
+        $logTable = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTaskLogItems');
+        $logItem = $logTable->find()
+            ->where(['monitored_scheduled_task_id' => $task->get('id')])
+            ->orderByDesc('created')
+            ->first();
+
+        $this->assertNotNull($logItem);
+        $meta = $logItem->get('meta');
+        $this->assertSame(7, $meta['exit_code']);
+        $this->assertEquals(2500.0, $meta['runtime']);
+    }
+
+    public function testOverlappingFinishedMarksSkipped(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $taskName = 'test-overlap-finish-' . uniqid();
+        $task = $table->newEntity([
+            'name' => $taskName,
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+        ]);
+        $table->saveOrFail($task);
+
+        $mutex = $this->createStub(EventMutexInterface::class);
+        $scheduledEvent = new Event($mutex, 'test:command');
+        $scheduledEvent->useMonitoring()->monitorName($taskName);
+        $scheduledEvent->skippedBecauseOverlapping = true;
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+        $this->eventManager->dispatch(new ScheduledTaskFinished($command, $scheduledEvent, 1.5));
+
+        $updatedTask = $table->getByName($taskName);
+        $this->assertNotNull($updatedTask);
+        $this->assertNotNull($updatedTask->get('last_skipped'));
+        $this->assertNull($updatedTask->get('last_finished'));
     }
 }

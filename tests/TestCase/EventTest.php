@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Test\TestCase;
 
 use Cake\Chronos\Chronos;
+use Cake\Event\EventManager;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Event;
@@ -421,6 +422,29 @@ class EventTest extends TestCase
         $event->run();
 
         $this->assertTrue($event->skippedBecauseOverlapping);
+    }
+
+    public function testOverlappingRunDoesNotDispatchSkippedEvent(): void
+    {
+        $captured = [];
+        $listener = function ($skippedEvent) use (&$captured): void {
+            $captured[] = $skippedEvent;
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
+
+        $event = $this->createEvent('php -v');
+        $event->name('overlap-dispatch-test')->withoutOverlapping();
+        $event->mutex->create($event);
+
+        try {
+            $event->run();
+
+            $this->assertTrue($event->skippedBecauseOverlapping);
+            $this->assertSame([], $captured);
+        } finally {
+            $event->mutex->forget($event);
+            EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+        }
     }
 
     public function testBeforeCallbackReceivesTypedEvent(): void

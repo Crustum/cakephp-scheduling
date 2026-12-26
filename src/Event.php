@@ -10,7 +10,6 @@ use Cake\Http\Client;
 use Cake\Log\Log;
 use Closure;
 use Cron\CronExpression;
-use Crustum\Scheduling\Event\ScheduledTaskSkipped;
 use DateTimeInterface;
 use DateTimeZone;
 use LogicException;
@@ -30,6 +29,11 @@ class Event
 {
     use ManageAttributesTrait;
     use ManageFrequenciesTrait;
+
+    /**
+     * Environment variable carrying the background execution start time.
+     */
+    public const STARTED_AT_ENV = 'SCHEDULING_STARTED_AT';
 
     /**
      * The command string.
@@ -148,7 +152,6 @@ class Event
 
         if ($this->shouldSkipDueToOverlapping()) {
             $this->skippedBecauseOverlapping = true;
-            $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($this));
 
             return;
         }
@@ -251,10 +254,14 @@ class Event
      */
     protected function execute(): int
     {
+        $env = $this->runInBackground
+            ? [self::STARTED_AT_ENV => (string)microtime(true)]
+            : null;
+
         $process = Process::fromShellCommandline(
             $this->buildCommand(),
             ROOT,
-            null,
+            $env,
             null,
             null,
         );
