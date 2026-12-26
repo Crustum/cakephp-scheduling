@@ -15,6 +15,7 @@ use Crustum\Scheduling\Event\ScheduledTaskSkipped;
 use Crustum\Scheduling\Event\ScheduledTaskStarting;
 use Crustum\Scheduling\EventMutexInterface;
 use Crustum\Scheduling\Listener\ScheduleMonitorListener;
+use Crustum\Scheduling\SchedulingMonitor;
 use Exception;
 
 class ScheduleMonitorListenerTest extends TestCase
@@ -225,7 +226,8 @@ class ScheduleMonitorListenerTest extends TestCase
         $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
 
         $mutex = $this->createStub(EventMutexInterface::class);
-        $scheduledEvent = new Event($mutex, 'test:command');
+        $commandString = 'test-non-monitored-' . uniqid();
+        $scheduledEvent = new Event($mutex, $commandString);
         $scheduledEvent->disableMonitoring();
 
         $command = $this->createStub(BaseSchedulerCommand::class);
@@ -233,7 +235,8 @@ class ScheduleMonitorListenerTest extends TestCase
 
         $this->eventManager->dispatch($event);
 
-        $task = $table->find()->where(['name' => 'test-command'])->first();
+        $taskName = SchedulingMonitor::generateNameFromCommand($commandString);
+        $task = $table->find()->where(['name' => $taskName])->first();
         $this->assertNull($task);
     }
 

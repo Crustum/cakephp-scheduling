@@ -66,9 +66,21 @@ class ScheduleRunCommand extends BaseSchedulerCommand
      */
     public function execute(Arguments $args, ConsoleIo $io): ?int
     {
+        $commandStartedAt = Chronos::now();
         $schedule = $this->getSchedule();
-        $dueEvents = $schedule->dueEvents();
         $verbose = (bool)$args->getOption('verbose');
+        $quiet = (bool)$args->getOption('quiet');
+
+        try {
+            $service = new ScheduleMonitorService($schedule);
+            $service->syncMonitoredTasks(keepOld: true);
+        } catch (Throwable $throwable) {
+            if (!$quiet) {
+                $io->warning(sprintf('Failed to sync monitored tasks: %s', $throwable->getMessage()));
+            }
+        }
+
+        $dueEvents = $schedule->dueEvents();
 
         if ($dueEvents === []) {
             if ($verbose) {
@@ -80,15 +92,8 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
         $io->info(sprintf('Running %d scheduled event(s)...', count($dueEvents)));
 
-        $commandStartedAt = Chronos::now();
         $startedAt = microtime(true);
         $hasError = false;
-
-        try {
-            $service = new ScheduleMonitorService($schedule);
-            $service->syncMonitoredTasks();
-        } catch (Exception) {
-        }
 
         $paused = Schedule::isPaused();
 
@@ -106,7 +111,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 continue;
             }
 
-            if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
+            if ($event->onOneServer && !$schedule->serverShouldRun($event, $commandStartedAt)) {
                 $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
                     $event,
                     ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
@@ -137,7 +142,9 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         }
 
         if ($repeatableEvents !== []) {
-            $this->repeatEvents($repeatableEvents, $io, $verbose, $commandStartedAt);
+            if ($this->repeatEvents($repeatableEvents, $io, $verbose, $commandStartedAt)) {
+                $hasError = true;
+            }
         }
 
         $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
@@ -223,10 +230,11 @@ class ScheduleRunCommand extends BaseSchedulerCommand
      * @param \Cake\Console\ConsoleIo $io The console io
      * @param bool $verbose Whether to show verbose output
      * @param \Cake\Chronos\Chronos $startedAt The command start time
-     * @return void
+     * @return bool True when any repeat run failed
      */
-    protected function repeatEvents(array $events, ConsoleIo $io, bool $verbose, Chronos $startedAt): void
+    protected function repeatEvents(array $events, ConsoleIo $io, bool $verbose, Chronos $startedAt): bool
     {
+        $hasError = false;
         $endOfMinute = $startedAt->setTime(
             (int)$startedAt->hour,
             (int)$startedAt->minute,
@@ -250,7 +258,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
             foreach ($events as $event) {
                 if (Schedule::shouldInterrupt($startedAt)) {
-                    return;
+                    return $hasError;
                 }
 
                 if (!$event->shouldRepeatNow()) {
@@ -258,7 +266,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
 
                 if (Chronos::now()->greaterThan($endOfMinute)) {
-                    return;
+                    return $hasError;
                 }
 
                 if ($paused && !$event->runsWhenPaused()) {
@@ -286,7 +294,11 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
                 if ($event->onOneServer) {
                     $schedule = $this->getSchedule();
-                    if (!$schedule->serverShouldRun($event, Chronos::now())) {
+                    if (!$schedule->serverShouldRun($event, $startedAt)) {
+                        $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                            $event,
+                            ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
+                        ));
                         if ($verbose) {
                             $io->info(sprintf(
                                 'Skipping repeatable [%s] because the command already ran on another server.',
@@ -298,7 +310,9 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                     }
                 }
 
-                $this->runEvent($event, $io, $verbose);
+                if (!$this->runEvent($event, $io, $verbose)) {
+                    $hasError = true;
+                }
             }
 
             usleep(100_000);
@@ -307,5 +321,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         if ($verbose) {
             $io->info('Finished running repeatable events for this minute.');
         }
+
+        return $hasError;
     }
 }

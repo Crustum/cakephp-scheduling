@@ -36,7 +36,7 @@ class CommandBuilder
         $command = $this->normalizeCommandForOS($event->getCommand());
 
         if ($event->output !== $event->getDefaultOutput()) {
-            $output = $this->escapeArgument($event->output);
+            $output = self::escapeArgument($event->output);
             $command .= ($event->shouldAppendOutput ? ' >> ' : ' > ') . $output . ' 2>&1';
         }
 
@@ -52,7 +52,7 @@ class CommandBuilder
     protected function buildBackgroundCommand(Event $event): string
     {
         $command = $this->normalizeCommandForOS($event->getCommand());
-        $output = $this->escapeArgument($event->output);
+        $output = self::escapeArgument($event->output);
         $redirect = $event->shouldAppendOutput ? ' >> ' : ' > ';
 
         $finished = $this->normalizeCommandForOS(
@@ -79,7 +79,7 @@ class CommandBuilder
                 . ' 2>&1 ; '
                 . $finished
                 . ' "$?") > '
-                . $this->escapeArgument($event->getDefaultOutput())
+                . self::escapeArgument($event->getDefaultOutput())
                 . ' 2>&1 &',
         );
     }
@@ -97,7 +97,7 @@ class CommandBuilder
             return $command;
         }
 
-        return 'sudo -u ' . $event->user . ' -- sh -c ' . $this->escapeArgument($command);
+        return 'sudo -u ' . $event->user . ' -- sh -c ' . self::escapeArgument($command);
     }
 
     /**
@@ -106,7 +106,7 @@ class CommandBuilder
      * @param string $argument The argument to escape
      * @return string The escaped argument
      */
-    protected function escapeArgument(string $argument): string
+    public static function escapeArgument(string $argument): string
     {
         if (self::isWindows()) {
             return '"' . str_replace('"', '""', $argument) . '"';

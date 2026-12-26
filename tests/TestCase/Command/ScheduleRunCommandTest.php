@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Test\TestCase\Command;
 
 use Cake\Chronos\Chronos;
+use Cake\Console\CommandFactoryInterface;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\Event\EventManager;
@@ -167,6 +168,66 @@ class ScheduleRunCommandTest extends TestCase
             EventManager::instance()->off('Scheduling.ScheduledTaskFailed', $failedListener);
             EventManager::instance()->off('Scheduling.ScheduledTaskFinished', $finishedListener);
         }
+    }
+
+    public function testRepeatLoopFailureIsReported(): void
+    {
+        try {
+            $schedule = new Schedule();
+            $event = $schedule->call(function (): bool {
+                Schedule::interrupt();
+
+                return false;
+            })->everySecond();
+            $event->filtersPass();
+
+            $command = $this->createRunCommand($schedule);
+            $hasError = $command->repeatEventsPublic([$event], Chronos::now());
+
+            $this->assertTrue($hasError);
+        } finally {
+            Schedule::clearInterruptSignal();
+        }
+    }
+
+    public function testRepeatLoopDispatchesSkippedWhenRanOnAnotherServer(): void
+    {
+        $captured = [];
+        $listener = function ($skippedEvent) use (&$captured): void {
+            $captured[] = $skippedEvent;
+            Schedule::interrupt();
+        };
+        EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
+
+        try {
+            $startedAt = Chronos::now();
+            $schedule = new Schedule();
+            $ran = false;
+            $event = $schedule->call(function () use (&$ran): void {
+                $ran = true;
+            })->name('repeat-solo')->everySecond()->onOneServer();
+            $event->filtersPass();
+
+            (new CacheSchedulingMutex())->create($event, $startedAt);
+
+            $command = $this->createRunCommand($schedule);
+            $command->repeatEventsPublic([$event], $startedAt);
+
+            $this->assertFalse($ran);
+            $this->assertNotEmpty($captured);
+            $this->assertSame(
+                ScheduledTaskSkipReasonEnum::RanOnAnotherServer->value,
+                $captured[0]->getData('reason'),
+            );
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskSkipped', $listener);
+            Schedule::clearInterruptSignal();
+        }
+    }
+
+    protected function createRunCommand(Schedule $schedule): ScheduleRunCommandTestStub
+    {
+        return new ScheduleRunCommandTestStub($schedule, $this->createStub(CommandFactoryInterface::class));
     }
 
     public function testSkippedEventDispatchedWhenPaused(): void
