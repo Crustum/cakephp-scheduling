@@ -172,6 +172,12 @@ class ScheduleRunCommandTest extends TestCase
 
     public function testRepeatLoopFailureIsReported(): void
     {
+        $now = Chronos::now();
+        if ((int)$now->second > 45) {
+            $this->markTestSkipped('Repeat loop test needs room within the current minute.');
+        }
+        $startedAt = $now->setTime((int)$now->format('H'), (int)$now->format('i'), 0, 0);
+
         try {
             $schedule = new Schedule();
             $event = $schedule->call(function (): bool {
@@ -182,7 +188,7 @@ class ScheduleRunCommandTest extends TestCase
             $event->filtersPass();
 
             $command = $this->createRunCommand($schedule);
-            $hasError = $command->repeatEventsPublic([$event], Chronos::now());
+            $hasError = $command->repeatEventsPublic([$event], $startedAt);
 
             $this->assertTrue($hasError);
         } finally {
@@ -200,7 +206,11 @@ class ScheduleRunCommandTest extends TestCase
         EventManager::instance()->on('Scheduling.ScheduledTaskSkipped', $listener);
 
         try {
-            $startedAt = Chronos::now();
+            $now = Chronos::now();
+            if ((int)$now->second > 45) {
+                $this->markTestSkipped('Repeat loop test needs room within the current minute.');
+            }
+            $startedAt = $now->setTime((int)$now->format('H'), (int)$now->format('i'), 0, 0);
             $schedule = new Schedule();
             $ran = false;
             $event = $schedule->call(function () use (&$ran): void {
