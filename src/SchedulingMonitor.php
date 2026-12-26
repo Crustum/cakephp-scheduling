@@ -39,10 +39,7 @@ class SchedulingMonitor
             return 'cake-' . str_replace(' ', '-', $remainder);
         }
 
-        $parts = explode(' ', $command);
-        $baseName = basename($parts[0]);
-
-        return 'exec-' . $baseName;
+        return 'exec-' . $command;
     }
 
     /**
