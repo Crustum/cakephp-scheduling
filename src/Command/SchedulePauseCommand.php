@@ -66,7 +66,7 @@ class SchedulePauseCommand extends BaseSchedulerCommand
         Schedule::pause();
         $this->dispatchSchedulerEvent(new SchedulePaused($this));
 
-        $io->success('Scheduled task processing has been paused.');
+        $io->info('Scheduled task processing has been paused.');
 
         return static::CODE_SUCCESS;
     }

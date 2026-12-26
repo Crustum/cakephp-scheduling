@@ -30,7 +30,7 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
      */
     public static function getDescription(): string
     {
-        return 'Clear scheduler mutex locks';
+        return 'Delete the cached mutex files created by scheduler';
     }
 
     /**
@@ -68,7 +68,23 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
             if ($pattern && is_string($pattern)) {
                 $events = array_values(array_filter(
                     $events,
-                    static fn($event): bool => str_contains($event->mutexName(), $pattern),
+                    static function ($event) use ($pattern): bool {
+                        $candidates = [
+                            $event->mutexName(),
+                            $event->getSummaryForDisplay(),
+                            $event->getExpression(),
+                            $event->getDescription() ?? '',
+                            $event->command ?? '',
+                        ];
+
+                        foreach ($candidates as $candidate) {
+                            if (str_contains($candidate, $pattern)) {
+                                return true;
+                            }
+                        }
+
+                        return false;
+                    },
                 ));
             }
 

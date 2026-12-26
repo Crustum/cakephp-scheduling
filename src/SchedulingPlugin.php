@@ -96,6 +96,7 @@ class SchedulingPlugin extends BasePlugin
         $commands->add(ScheduleListCommand::defaultName(), ScheduleListCommand::class);
         $commands->add(SchedulePauseCommand::defaultName(), SchedulePauseCommand::class);
         $commands->add(ScheduleResumeCommand::defaultName(), ScheduleResumeCommand::class);
+        $commands->add('schedule continue', ScheduleResumeCommand::class);
         $commands->add(ScheduleInterruptCommand::defaultName(), ScheduleInterruptCommand::class);
 
         $commands->add(ScheduleMonitorSyncCommand::defaultName(), ScheduleMonitorSyncCommand::class);

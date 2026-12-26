@@ -391,6 +391,10 @@ class Schedule
      */
     public static function pause(): void
     {
+        if (!static::$pausable) {
+            return;
+        }
+
         Cache::write(static::PAUSED_CACHE_KEY, true, static::controlCacheStore());
     }
 
@@ -411,6 +415,10 @@ class Schedule
      */
     public static function interrupt(): void
     {
+        if (!static::$interruptible) {
+            return;
+        }
+
         Cache::write(
             static::INTERRUPT_CACHE_KEY,
             self::timestampMs(Chronos::now()),
@@ -438,10 +446,10 @@ class Schedule
      * Anchored to the given start time so a signal broadcast after the run
      * started interrupts it, while a stale signal from an earlier run does not.
      *
-     * @param \DateTimeInterface|null $since The run start time (defaults to now)
+     * @param \DateTimeInterface $since The run start time to compare against
      * @return bool
      */
-    public static function shouldInterrupt(?DateTimeInterface $since = null): bool
+    public static function shouldInterrupt(DateTimeInterface $since): bool
     {
         if (!static::$interruptible) {
             return false;
@@ -450,7 +458,7 @@ class Schedule
         $interruptedAt = Cache::read(static::INTERRUPT_CACHE_KEY, static::controlCacheStore());
 
         return is_numeric($interruptedAt)
-                && (int)$interruptedAt >= self::timestampMs($since ?? Chronos::now());
+                && (int)$interruptedAt >= self::timestampMs($since);
     }
 
     /**

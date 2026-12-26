@@ -64,7 +64,7 @@ class ScheduleInterruptCommand extends BaseSchedulerCommand
 
         Schedule::interrupt();
 
-        $io->success('Broadcasting schedule interrupt signal.');
+        $io->info('Broadcasting schedule interrupt signal.');
 
         return static::CODE_SUCCESS;
     }

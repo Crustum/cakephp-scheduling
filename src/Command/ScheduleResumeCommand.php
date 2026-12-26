@@ -60,7 +60,7 @@ class ScheduleResumeCommand extends BaseSchedulerCommand
         Schedule::resume();
         $this->dispatchSchedulerEvent(new ScheduleResumed($this));
 
-        $io->success('Scheduled task processing has resumed.');
+        $io->info('Scheduled task processing has resumed.');
 
         return static::CODE_SUCCESS;
     }

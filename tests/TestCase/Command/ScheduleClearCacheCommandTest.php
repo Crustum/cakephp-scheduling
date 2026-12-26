@@ -41,6 +41,28 @@ class ScheduleClearCacheCommandTest extends TestCase
         $this->assertFalse($event->mutex->exists($event));
     }
 
+    public function testClearPatternMatchesEventDescription(): void
+    {
+        $schedule = new Schedule();
+        $matching = $schedule->command('test:command')->everyMinute()->withoutOverlapping()->name('billing-sync');
+        $other = $schedule->command('test:other')->everyMinute()->withoutOverlapping()->name('mail-sync');
+        $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+        $this->assertTrue($matching->mutex->create($matching));
+        $this->assertTrue($other->mutex->create($other));
+
+        try {
+            $this->exec('schedule clear --pattern=billing');
+
+            $this->assertExitSuccess();
+            $this->assertFalse($matching->mutex->exists($matching));
+            $this->assertTrue($other->mutex->exists($other));
+        } finally {
+            $matching->mutex->forget($matching);
+            $other->mutex->forget($other);
+        }
+    }
+
     public function testClearWithNoMutexesReportsNoneFound(): void
     {
         $schedule = new Schedule();
