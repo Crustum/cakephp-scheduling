@@ -137,6 +137,22 @@ class PendingEventAttributes
             $event->skip($reject);
         }
 
+        if ($this->monitorName !== null) {
+            $event->monitorName($this->monitorName);
+        }
+
+        if ($this->graceTimeInMinutes !== null) {
+            $event->graceTimeInMinutes($this->graceTimeInMinutes);
+        }
+
+        if ($this->useMonitoring) {
+            $event->useMonitoring();
+        }
+
+        if ($this->storeOutputInDb) {
+            $event->storeOutputInDb();
+        }
+
         foreach ($this->macros as [$method, $parameters]) {
             $event->{$method}(...$parameters);
         }

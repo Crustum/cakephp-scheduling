@@ -231,16 +231,18 @@ class Schedule
      */
     protected function mergePendingAttributes(Event $event): void
     {
-        if ($this->groupStack !== []) {
-            $group = end($this->groupStack);
-
-            $group->mergeAttributes($event);
-        }
-
         if (isset($this->attributes)) {
             $this->attributes->mergeAttributes($event);
 
             $this->attributes = null;
+
+            return;
+        }
+
+        if ($this->groupStack !== []) {
+            $group = end($this->groupStack);
+
+            $group->mergeAttributes($event);
         }
     }
 

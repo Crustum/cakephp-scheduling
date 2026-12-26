@@ -154,6 +154,44 @@ class ScheduleTest extends TestCase
         $this->assertTrue($beforeCalled);
     }
 
+    public function testGroupAttributesAppliedOnceWhenEventHasOwnAttributes(): void
+    {
+        $filterCalls = 0;
+        $schedule = $this->createSchedule();
+        $schedule->when(function () use (&$filterCalls): bool {
+            $filterCalls++;
+
+            return true;
+        })->daily()->group(function (Schedule $schedule): void {
+            $schedule->hourly()->command('php -v');
+            $schedule->command('php -m');
+        });
+
+        $events = $schedule->events();
+
+        $events[0]->filtersPass();
+        $this->assertSame(1, $filterCalls);
+
+        $events[1]->filtersPass();
+        $this->assertSame(2, $filterCalls);
+    }
+
+    public function testGroupPendingMergeTransfersMonitorAttributes(): void
+    {
+        $schedule = $this->createSchedule();
+        $schedule->useMonitoring()->monitorName('grouped-task')->graceTimeInMinutes(30)->storeOutputInDb()
+            ->group(function (Schedule $schedule): void {
+                $schedule->command('php -v')->everyMinute();
+            });
+
+        $event = $schedule->events()[0];
+
+        $this->assertTrue($event->shouldMonitor());
+        $this->assertSame('grouped-task', $event->getMonitorName());
+        $this->assertSame(30, $event->getGraceTimeInMinutes());
+        $this->assertTrue($event->shouldStoreOutputInDb());
+    }
+
     public function testAlwaysOnOneServerDisabledByDefault(): void
     {
         $schedule = $this->createSchedule();
