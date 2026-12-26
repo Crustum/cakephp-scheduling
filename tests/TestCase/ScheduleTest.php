@@ -299,6 +299,33 @@ class ScheduleTest extends TestCase
         EventManager::instance()->off('Scheduling.ScheduledTaskFailed');
     }
 
+    public function testWhenTaskRunsLongerThanDoesNotFireTwiceForFailingTask(): void
+    {
+        $schedule = $this->createSchedule();
+        $task = $schedule->command('php -v');
+        $task->exitCode = 1;
+
+        $called = 0;
+        $schedule->whenTaskRunsLongerThan(5.0, function ($event, $runtime) use ($task, &$called): void {
+            if ($event === $task) {
+                $called++;
+            }
+        });
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+
+        try {
+            EventManager::instance()->dispatch(new ScheduledTaskFinished($command, $task, 10.0));
+            $this->assertSame(0, $called);
+
+            EventManager::instance()->dispatch(new ScheduledTaskFailed($command, $task, new RuntimeException('nope'), 10.0));
+            $this->assertSame(1, $called);
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskFinished');
+            EventManager::instance()->off('Scheduling.ScheduledTaskFailed');
+        }
+    }
+
     public function testWhenTaskRunsLongerThanHandlesFailedTasks(): void
     {
         $schedule = $this->createSchedule();

@@ -9,6 +9,7 @@ use Cake\Cache\Cache;
 use Cake\Chronos\Chronos;
 use Cake\Core\Configure;
 use Cake\Event\EventManager;
+use Cake\Log\Log;
 use Closure;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
 use Crustum\Scheduling\Event\SchedulePaused;
@@ -17,6 +18,7 @@ use DateInterval;
 use DateTimeInterface;
 use DateTimeZone;
 use RuntimeException;
+use Throwable;
 use UnitEnum;
 
 /**
@@ -397,7 +399,13 @@ class Schedule
             return false;
         }
 
-        return (bool)(static::$maintenanceCallback)();
+        try {
+            return (bool)(static::$maintenanceCallback)();
+        } catch (Throwable $throwable) {
+            Log::error(sprintf('Maintenance callback failed: %s', $throwable->getMessage()));
+
+            return false;
+        }
     }
 
     /**
@@ -580,6 +588,16 @@ class Schedule
         }
 
         $listener = static function ($event) use ($thresholdMs, $handler): void {
+            $task = $event->getData('event');
+            if (
+                $event->getName() === 'Scheduling.ScheduledTaskFinished'
+                && $task !== null
+                && ($task->exitCode ?? 0) !== 0
+                && !$task->runInBackground
+            ) {
+                return;
+            }
+
             $runtime = $event->getData('runtime');
             if (!is_numeric($runtime) || (float)$runtime <= $thresholdMs) {
                 return;

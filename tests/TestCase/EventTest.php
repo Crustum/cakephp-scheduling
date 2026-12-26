@@ -12,6 +12,7 @@ use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\EventMutexInterface;
 use Crustum\Scheduling\Schedule;
+use RuntimeException;
 use Stringable;
 
 class EventTest extends TestCase
@@ -625,6 +626,23 @@ class EventTest extends TestCase
 
             Schedule::setMaintenanceCallback(null);
             $this->assertTrue($plain->isDue());
+        } finally {
+            Schedule::setMaintenanceCallback(null);
+        }
+    }
+
+    public function testThrowingMaintenanceCallbackDoesNotBreakDueChecks(): void
+    {
+        $event = $this->createEvent('php -v');
+        $event->everyMinute();
+
+        try {
+            Schedule::setMaintenanceCallback(static function (): bool {
+                throw new RuntimeException('maintenance store unavailable');
+            });
+
+            $this->assertFalse(Schedule::isInMaintenanceMode());
+            $this->assertTrue($event->isDue());
         } finally {
             Schedule::setMaintenanceCallback(null);
         }
