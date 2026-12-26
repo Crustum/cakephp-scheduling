@@ -47,7 +47,7 @@ class ScheduleRunCommandTestStub extends ScheduleRunCommand
             usleep(100_000);
         }
 
-        if ($this->onSleep !== null) {
+        if ($this->onSleep instanceof Closure) {
             ($this->onSleep)($this);
         }
     }

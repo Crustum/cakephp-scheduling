@@ -198,7 +198,7 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 $statusInfo['last_started'],
                 $statusInfo['last_finished'],
                 $statusInfo['last_failed'],
-                $nextRun !== null ? $nextRun->format('Y-m-d H:i:s') : 'Unknown',
+                $nextRun?->format('Y-m-d H:i:s') ?? 'Unknown',
                 $statusInfo['cron_expression'],
             ];
         }

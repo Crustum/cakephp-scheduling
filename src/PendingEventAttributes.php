@@ -196,7 +196,7 @@ class PendingEventAttributes
             $event->withoutOverlapping($this->expiresAt, $this->releaseOnTerminationSignals);
         }
 
-        if ($this->overlapMutex !== null) {
+        if ($this->overlapMutex instanceof EventMutexInterface) {
             $event->preventOverlapsUsing($this->overlapMutex);
         }
 

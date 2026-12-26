@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Test\TestCase\Command;
 
 use Crustum\Scheduling\Command\ScheduleWorkCommand;
+use SignalHandler\Signal\SignalRegistry;
 use Symfony\Component\Process\Process;
 
 class ScheduleWorkCommandTestStub extends ScheduleWorkCommand
@@ -59,7 +60,7 @@ class ScheduleWorkCommandTestStub extends ScheduleWorkCommand
     public function fireSignal(int $signal): void
     {
         $registry = $this->getSignalRegistry();
-        if ($registry !== null) {
+        if ($registry instanceof SignalRegistry) {
             $registry->handle($signal);
         }
     }

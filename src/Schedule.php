@@ -395,7 +395,7 @@ class Schedule
      */
     public static function isInMaintenanceMode(): bool
     {
-        if (static::$maintenanceCallback === null) {
+        if (!static::$maintenanceCallback instanceof Closure) {
             return false;
         }
 
@@ -664,11 +664,9 @@ class Schedule
             method_exists(PendingEventAttributes::class, $method)
             || in_array($method, PendingEventAttributes::DEFERRED_EVENT_METHODS, true)
         ) {
-            if ($this->attributes === null) {
-                $this->attributes = $this->groupStack !== []
-                    ? clone end($this->groupStack)
-                    : new PendingEventAttributes($this);
-            }
+            $this->attributes ??= $this->groupStack !== []
+                ? clone end($this->groupStack)
+                : new PendingEventAttributes($this);
 
             return $this->attributes->$method(...$parameters);
         }

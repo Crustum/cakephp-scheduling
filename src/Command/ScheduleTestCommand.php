@@ -77,7 +77,7 @@ class ScheduleTestCommand extends BaseSchedulerCommand
         }
 
         $commandNames = array_map(
-            fn(Event $event): string => $this->commandDisplayName($event),
+            $this->commandDisplayName(...),
             $events,
         );
 
@@ -357,7 +357,7 @@ class ScheduleTestCommand extends BaseSchedulerCommand
             $io->out(sprintf('  %d. %s', $position, $optionLabel));
         }
 
-        $answer = trim((string)$io->ask('Enter number', '1'));
+        $answer = trim($io->ask('Enter number', '1'));
 
         if ($answer === '') {
             return $defaultKey;

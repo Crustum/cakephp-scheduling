@@ -462,7 +462,7 @@ class Event
      */
     protected function callbackArguments(callable $callback, array $parameters = [], ?Stringable $output = null): array
     {
-        if ($output !== null) {
+        if ($output instanceof Stringable) {
             return [$output, $this];
         }
 
