@@ -9,6 +9,7 @@ use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\CallbackEvent;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
+use Crustum\Scheduling\CommandBuilder;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Event\ScheduledTaskFailed;
 use Crustum\Scheduling\Event\ScheduledTaskFinished;
@@ -216,6 +217,20 @@ class ScheduleTest extends TestCase
         } finally {
             Schedule::alwaysOnOneServer(false);
         }
+    }
+
+    public function testCommandWithExistingCakePrefixIsNotDuplicated(): void
+    {
+        $schedule = $this->createSchedule();
+
+        $plain = $schedule->command('foo bar');
+        $prefixed = $schedule->command(CommandBuilder::getCakeCommandPrefix() . 'foo bar');
+        $bare = $schedule->command(CommandBuilder::getCakeScriptPath() . ' foo bar');
+
+        $this->assertSame($plain->getCommand(), $prefixed->getCommand());
+        $this->assertSame($plain->getCommand(), $bare->getCommand());
+        $this->assertSame($plain->mutexName(), $prefixed->mutexName());
+        $this->assertSame($plain->mutexName(), $bare->mutexName());
     }
 
     public function testWhenTaskRunsLongerThan(): void

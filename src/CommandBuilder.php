@@ -216,7 +216,9 @@ class CommandBuilder
     {
         $remainder = self::stripCakeCommandPrefix($command);
         if ($remainder === null) {
-            return str_replace([self::getPhpBinary(), PHP_BINARY], 'php', $command);
+            $phpBinaries = array_values(array_unique([self::getPhpBinary(), PHP_BINARY]));
+
+            return str_replace($phpBinaries, 'php', $command);
         }
 
         return 'php ' . self::getCakeScriptPath() . ' ' . $remainder;

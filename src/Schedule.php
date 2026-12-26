@@ -171,6 +171,11 @@ class Schedule
      */
     public function command(string $command, array $parameters = []): Event
     {
+        $remainder = CommandBuilder::stripCakeCommandPrefix($command);
+        if ($remainder !== null) {
+            $command = trim($remainder);
+        }
+
         if ($parameters !== []) {
             $command .= ' ' . $this->compileParameters($parameters);
         }
