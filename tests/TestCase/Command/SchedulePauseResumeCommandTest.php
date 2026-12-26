@@ -175,6 +175,21 @@ class SchedulePauseResumeCommandTest extends TestCase
         $this->assertFalse((new Schedule())->hasBeenInterruptedSince(Chronos::now()));
     }
 
+    public function testInterruptSignalStoredAsStringIsObserved(): void
+    {
+        $since = Chronos::now()->subSeconds(5);
+        $timestampMs = (int)$since->format('U') * 1000 + (int)$since->format('v') + 1000;
+        Cache::write(
+            Schedule::INTERRUPT_CACHE_KEY,
+            (string)$timestampMs,
+            Schedule::controlCacheStore(),
+        );
+
+        $this->assertTrue(Schedule::shouldInterrupt($since));
+        $this->assertTrue((new Schedule())->hasBeenInterruptedSince($since));
+        $this->assertFalse(Schedule::shouldInterrupt(Chronos::now()->addSeconds(5)));
+    }
+
     public function testWithoutInterruptionPollingDisablesChecks(): void
     {
         Schedule::pause();

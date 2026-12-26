@@ -14,6 +14,8 @@ use Crustum\Scheduling\Command\ScheduleWorkCommand;
 use Crustum\Scheduling\Schedule;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use ReflectionMethod;
+use SignalHandler\Signal\Signal;
+use SignalHandler\Signal\SignalRegistry;
 use Symfony\Component\Process\Process;
 use TestApp\Application;
 
@@ -123,6 +125,26 @@ class ScheduleWorkCommandTest extends TestCase
             $this->assertSame(1, $command->launchedCount());
         } finally {
             Chronos::setTestNow();
+        }
+    }
+
+    public function testStopSignalMarksWorkerToQuit(): void
+    {
+        if (!SignalRegistry::isSupported()) {
+            $this->markTestSkipped('Signal handling requires pcntl support.');
+        }
+
+        $command = $this->createCommand();
+        $command->callListenForSignals();
+
+        try {
+            $this->assertFalse($command->shouldQuitState());
+
+            $command->fireSignal(Signal::SIGTERM);
+
+            $this->assertTrue($command->shouldQuitState());
+        } finally {
+            $command->unbindSignals();
         }
     }
 

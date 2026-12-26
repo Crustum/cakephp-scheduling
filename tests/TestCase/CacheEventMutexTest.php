@@ -143,6 +143,18 @@ class CacheEventMutexTest extends TestCase
         $this->assertTrue($mutex->exists($event));
     }
 
+    public function testExistsDoesNotAcquireTheLock(): void
+    {
+        $mutex = new CacheEventMutex();
+        $mutex->useStore('test');
+
+        $event = $this->createEvent('php -v');
+
+        $this->assertFalse($mutex->exists($event));
+        $this->assertFalse(Lock::isLocked($event->mutexName(), 'test'));
+        $this->assertTrue($mutex->create($event));
+    }
+
     public function testMutexNameIsConsistent(): void
     {
         new CacheEventMutex();

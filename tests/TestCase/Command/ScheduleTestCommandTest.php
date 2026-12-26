@@ -221,6 +221,15 @@ class ScheduleTestCommandTest extends TestCase
         $this->assertOutputContains('Running [Version]');
     }
 
+    public function testInteractiveTtyPromptSelection(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Interactive TTY prompts require a real terminal; the numbered fallback is covered instead.');
+        }
+
+        $this->markTestSkipped('Interactive TTY prompt selection requires a real terminal.');
+    }
+
     public function testBackgroundCommandRunsInForeground(): void
     {
         $schedule = new Schedule();

@@ -46,6 +46,24 @@ class ScheduleWorkCommandTestStub extends ScheduleWorkCommand
         return $this->launched;
     }
 
+    public function callListenForSignals(): void
+    {
+        $this->listenForSignals();
+    }
+
+    public function shouldQuitState(): bool
+    {
+        return $this->shouldQuit;
+    }
+
+    public function fireSignal(int $signal): void
+    {
+        $registry = $this->getSignalRegistry();
+        if ($registry !== null) {
+            $registry->handle($signal);
+        }
+    }
+
     protected function sleep(): void
     {
         $this->ticks++;
