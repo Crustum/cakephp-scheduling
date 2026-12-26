@@ -7,6 +7,7 @@ use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\ORM\TableRegistry;
+use DateTimeInterface;
 use Exception;
 use Override;
 
@@ -107,18 +108,25 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
 
             $tasks = $query->orderByDesc('last_started')->toArray();
 
+            $format = $args->getOption('format');
+
             if (empty($tasks)) {
-                $io->info('No monitored tasks found');
+                if ($format === 'json') {
+                    $io->out('[]');
+                } else {
+                    $io->info('No monitored tasks found');
+                }
 
                 return static::CODE_SUCCESS;
             }
 
-            $format = $args->getOption('format');
             if ($format === 'json') {
                 $this->outputJson($io, $tasks);
-            } else {
-                $this->outputTable($io, $tasks);
+
+                return static::CODE_SUCCESS;
             }
+
+            $this->outputTable($io, $tasks);
 
             $stats = $MonitoredTasks->getStatistics();
             $io->out('');
@@ -193,15 +201,30 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 'cron_expression' => $statusInfo['cron_expression'],
                 'timezone' => $task->get('timezone'),
                 'grace_time_in_minutes' => $statusInfo['grace_time_in_minutes'],
-                'last_started' => $statusInfo['last_started'],
-                'last_finished' => $statusInfo['last_finished'],
-                'last_failed' => $statusInfo['last_failed'],
-                'last_skipped' => $statusInfo['last_skipped'],
-                'created' => $statusInfo['created'],
-                'modified' => $statusInfo['modified'],
+                'last_started' => $this->formatJsonDate($task->get('last_started')),
+                'last_finished' => $this->formatJsonDate($task->get('last_finished')),
+                'last_failed' => $this->formatJsonDate($task->get('last_failed')),
+                'last_skipped' => $this->formatJsonDate($task->get('last_skipped')),
+                'created' => $this->formatJsonDate($task->get('created')),
+                'modified' => $this->formatJsonDate($task->get('modified')),
             ];
         }
 
         $io->out(json_encode($data, JSON_PRETTY_PRINT) ?: '{}');
+    }
+
+    /**
+     * Format a date value for JSON output as ISO 8601, or null when unset.
+     *
+     * @param mixed $value The date value
+     * @return string|null
+     */
+    private function formatJsonDate(mixed $value): ?string
+    {
+        if ($value instanceof DateTimeInterface) {
+            return $value->format(DateTimeInterface::ATOM);
+        }
+
+        return null;
     }
 }

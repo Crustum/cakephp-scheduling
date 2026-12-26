@@ -67,6 +67,41 @@ class ScheduleMonitorListCommandTest extends TestCase
         $this->assertStringContainsString('test-command-json', $output);
     }
 
+    public function testListCommandWithJsonFormatOutputsValidJson(): void
+    {
+        $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+        $taskName = 'test-command-json-valid-' . uniqid();
+        $task = $table->newEntity([
+            'name' => $taskName,
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+        ]);
+        $table->saveOrFail($task);
+
+        $this->exec('schedule monitor list --format=json');
+
+        $this->assertExitSuccess();
+        $data = json_decode(trim($this->_out->output()), true);
+        $this->assertIsArray($data);
+        $names = array_column($data, 'name');
+        $this->assertContains($taskName, $names);
+        foreach ($data as $row) {
+            if ($row['name'] === $taskName) {
+                $this->assertNull($row['last_started']);
+                $this->assertNull($row['last_finished']);
+            }
+        }
+    }
+
+    public function testListCommandWithJsonFormatEmptyOutputsEmptyArray(): void
+    {
+        $this->exec('schedule monitor list --format=json --type=nonexistent-type');
+
+        $this->assertExitSuccess();
+        $this->assertSame('[]', trim($this->_out->output()));
+    }
+
     public function testListCommandFiltersByStatus(): void
     {
         $table = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
