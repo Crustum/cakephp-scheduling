@@ -115,6 +115,15 @@ class Event
     public EventMutexInterface $mutex;
 
     /**
+     * Signal registry bound for the current run, when termination-signal
+     * mutex release is active. Unregistered when the run finishes so
+     * handlers do not accumulate across runs in the same process.
+     *
+     * @var \SignalHandler\Signal\SignalRegistry|null
+     */
+    protected ?SignalRegistry $signalRegistry = null;
+
+    /**
      * The last time the event was checked for eligibility to run.
      * Utilized by sub-minute repeated events.
      *
@@ -182,20 +191,25 @@ class Event
 
         $this->ensureMutexIsReleasedOnSignal();
 
-        if ($this->isRepeatable()) {
-            $this->lastChecked = Chronos::now();
-            if ($this->timezone) {
-                $this->lastChecked = $this->lastChecked->setTimezone($this->timezone);
+        try {
+            if ($this->isRepeatable()) {
+                $this->lastChecked = Chronos::now();
+                if ($this->timezone) {
+                    $this->lastChecked = $this->lastChecked->setTimezone($this->timezone);
+                }
             }
+
+            $exitCode = $this->start();
+
+            if (!$this->runInBackground) {
+                $this->finish($exitCode);
+            }
+
+            return $exitCode;
+        } finally {
+            $this->signalRegistry?->unregister();
+            $this->signalRegistry = null;
         }
-
-        $exitCode = $this->start();
-
-        if (!$this->runInBackground) {
-            $this->finish($exitCode);
-        }
-
-        return $exitCode;
     }
 
     /**
@@ -1012,9 +1026,11 @@ class Event
         }
 
         $registry = new SignalRegistry();
+        $this->signalRegistry = $registry;
         $release = function () use ($registry): void {
             $this->removeMutex();
             $registry->unregister();
+            $this->signalRegistry = null;
             exit(1);
         };
 

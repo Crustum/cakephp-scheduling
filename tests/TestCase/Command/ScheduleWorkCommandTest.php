@@ -139,6 +139,7 @@ class ScheduleWorkCommandTest extends TestCase
             $this->markTestSkipped('Signal handling is not supported on this platform.');
         }
 
+        $previousHandlers = $this->detachExistingSignalHandlers();
         $command = $this->createCommand();
         $command->callListenForSignals();
 
@@ -150,6 +151,7 @@ class ScheduleWorkCommandTest extends TestCase
             $this->assertTrue($command->shouldQuitState());
         } finally {
             $command->unbindSignals();
+            $this->restoreSignalHandlers($previousHandlers);
         }
     }
 
@@ -163,6 +165,46 @@ class ScheduleWorkCommandTest extends TestCase
             'SIGTERM' => [Signal::SIGTERM],
             'SIGQUIT' => [Signal::SIGQUIT],
         ];
+    }
+
+    /**
+     * Detach handlers installed by the test runner (or earlier tests) so
+     * the registry under test captures none of them: manually dispatching
+     * a signal must only reach the command's own callback, never the
+     * runner's interrupt handler.
+     *
+     * @return array<int, mixed>
+     */
+    protected function detachExistingSignalHandlers(): array
+    {
+        if (!function_exists('pcntl_signal_get_handler') || !function_exists('pcntl_signal')) {
+            return [];
+        }
+
+        $previous = [];
+        foreach ([Signal::SIGINT, Signal::SIGTERM, Signal::SIGQUIT] as $handledSignal) {
+            $previous[$handledSignal] = pcntl_signal_get_handler($handledSignal);
+            pcntl_signal($handledSignal, SIG_DFL);
+        }
+
+        return $previous;
+    }
+
+    /**
+     * Restore handlers detached by detachExistingSignalHandlers().
+     *
+     * @param array<int, mixed> $previous
+     * @return void
+     */
+    protected function restoreSignalHandlers(array $previous): void
+    {
+        if (!function_exists('pcntl_signal')) {
+            return;
+        }
+
+        foreach ($previous as $handledSignal => $handler) {
+            pcntl_signal($handledSignal, $handler);
+        }
     }
 
     protected function createCommand(): ScheduleWorkCommandTestStub

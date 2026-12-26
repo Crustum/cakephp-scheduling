@@ -6,7 +6,9 @@ namespace Crustum\Scheduling\Test\TestCase\Command;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\TestSuite\TestCase;
+use Crustum\Prompts\Testing\PromptState;
 use Crustum\Scheduling\Schedule;
+use Laravel\Prompts\Prompt;
 use TestApp\Application;
 
 class ScheduleTestCommandTest extends TestCase
@@ -16,6 +18,8 @@ class ScheduleTestCommandTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        PromptState::clearFallbackFlag();
+        Prompt::fallbackWhen(true);
         $this->setAppNamespace();
         $this->configApplication(
             Application::class,
@@ -23,6 +27,12 @@ class ScheduleTestCommandTest extends TestCase
         );
 
         Configure::write('Scheduling.definitions', []);
+    }
+
+    protected function tearDown(): void
+    {
+        PromptState::reset();
+        parent::tearDown();
     }
 
     public function testEmptyScheduleIsSuccessful(): void
