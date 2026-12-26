@@ -161,7 +161,7 @@ class ScheduleRunCommandTest extends TestCase
 
             $this->exec('schedule run');
 
-            $this->assertExitError();
+            $this->assertExitSuccess();
             $this->assertCount(1, $failed);
             $this->assertCount(0, $finished);
         } finally {

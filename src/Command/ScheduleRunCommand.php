@@ -93,7 +93,6 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         $io->info(sprintf('Running %d scheduled event(s)...', count($dueEvents)));
 
         $startedAt = microtime(true);
-        $hasError = false;
 
         $paused = Schedule::isPaused();
 
@@ -126,9 +125,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 continue;
             }
 
-            if (!$this->runEvent($event, $io, $verbose)) {
-                $hasError = true;
-            }
+            $this->runEvent($event, $io, $verbose);
         }
 
         $repeatableEvents = array_filter($dueEvents, static fn($event) => $event->isRepeatable());
@@ -142,15 +139,15 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         }
 
         if ($repeatableEvents !== []) {
-            if ($this->repeatEvents($repeatableEvents, $io, $verbose, $commandStartedAt)) {
-                $hasError = true;
-            }
+            $this->repeatEvents($repeatableEvents, $io, $verbose, $commandStartedAt);
         }
 
         $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
         $io->success(sprintf('Scheduled events completed in %sms.', $runtime));
 
-        return $hasError ? static::CODE_ERROR : static::CODE_SUCCESS;
+        // Task failures surface through events and error output; the run
+        // command itself only fails when the scheduler cannot proceed.
+        return static::CODE_SUCCESS;
     }
 
     /**
