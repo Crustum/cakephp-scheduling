@@ -35,7 +35,7 @@ class CallbackEvent extends Event
      *
      * @var mixed
      */
-    protected mixed $result;
+    protected mixed $result = null;
 
     /**
      * The exception that was thrown when calling the callback, if any.
@@ -84,16 +84,22 @@ class CallbackEvent extends Event
     /**
      * Run the callback event.
      *
-     * @return void
+     * @return mixed The callback result, or null when skipped
      * @throws \Throwable
      */
-    public function run(): void
+    public function run(): mixed
     {
         parent::run();
 
         if ($this->exception instanceof Throwable) {
             throw $this->exception;
         }
+
+        if ($this->skippedBecauseOverlapping) {
+            return null;
+        }
+
+        return $this->result;
     }
 
     /**
@@ -127,19 +133,18 @@ class CallbackEvent extends Event
         $this->exception = null;
 
         try {
-            if (is_object($this->callback)) {
-                if (!is_callable($this->callback)) {
-                    throw new LogicException('Object callback is not callable.');
-                }
-
-                $this->result = call_user_func_array($this->callback, $this->parameters);
-            } else {
-                if (!is_callable($this->callback)) {
-                    throw new LogicException('Callback is not callable.');
-                }
-
-                $this->result = call_user_func_array($this->callback, $this->parameters);
+            if (!is_callable($this->callback)) {
+                throw new LogicException(
+                    is_object($this->callback)
+                        ? 'Object callback is not callable.'
+                        : 'Callback is not callable.',
+                );
             }
+
+            $this->result = call_user_func_array(
+                $this->callback,
+                $this->callbackArguments($this->callback, $this->parameters),
+            );
 
             return $this->result === false ? 1 : 0;
         } catch (Throwable $throwable) {

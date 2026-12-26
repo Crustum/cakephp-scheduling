@@ -6,6 +6,7 @@ namespace Crustum\Scheduling\Test\TestCase;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\CallbackEvent;
+use Crustum\Scheduling\Schedule;
 use Exception;
 use InvalidArgumentException;
 use LogicException;
@@ -74,6 +75,21 @@ class CallbackEventTest extends TestCase
 
         $this->assertSame(2, $runs);
         $this->assertTrue($success);
+    }
+
+    public function testRunReturnsCallbackResult(): void
+    {
+        $event = new CallbackEvent($this->mutex, fn(): int => 42);
+
+        $this->assertSame(42, $event->run());
+    }
+
+    public function testRunReturnsFalseCallbackResult(): void
+    {
+        $event = new CallbackEvent($this->mutex, fn(): false => false);
+
+        $this->assertFalse($event->run());
+        $this->assertSame(1, $event->exitCode);
     }
 
     public function testConstructorWithParameters(): void

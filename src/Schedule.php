@@ -89,6 +89,7 @@ class Schedule
      */
     protected array $groupStack = [];
 
+
     /**
      * Whether the schedule may be paused via cache.
      *

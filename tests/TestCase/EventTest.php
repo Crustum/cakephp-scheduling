@@ -5,10 +5,12 @@ namespace Crustum\Scheduling\Test\TestCase;
 
 use Cake\Chronos\Chronos;
 use Cake\Event\EventManager;
+use Cake\Mailer\Mailer;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\EventMutexInterface;
+use Stringable;
 
 class EventTest extends TestCase
 {
@@ -458,6 +460,67 @@ class EventTest extends TestCase
         $event->callBeforeCallbacks();
 
         $this->assertSame($event, $received);
+    }
+
+    public function testOnFailureWithOutputNotCalledOnSuccess(): void
+    {
+        $event = $this->createEvent(PHP_BINARY . ' -v');
+        $called = false;
+        $event->onFailureWithOutput(function (Stringable $output) use (&$called): void {
+            $called = true;
+        });
+
+        try {
+            $event->run();
+
+            $this->assertFalse($called);
+        } finally {
+            if (is_file($event->output)) {
+                unlink($event->output);
+            }
+        }
+    }
+
+    public function testStoreOutputEnsuresCapture(): void
+    {
+        $event = $this->createEvent(PHP_BINARY . ' -v');
+        $event->storeOutput();
+
+        $this->assertNotSame($event->getDefaultOutput(), $event->output);
+        $this->assertStringEndsWith('.log', $event->output);
+    }
+
+    public function testEmailOutputToWiresCapturedOutput(): void
+    {
+        $mutex = new CacheEventMutex();
+        $event = new class ($mutex, PHP_BINARY . ' -v') extends Event {
+            /**
+             * @var array<int, mixed>|null
+             */
+            public ?array $sent = null;
+
+            /**
+             * @param \Cake\Mailer\Mailer $mailer The mailer
+             * @param array<int, string> $addresses The recipients
+             * @param bool $onlyIfOutputExists Whether to skip empty output
+             * @return void
+             */
+            protected function emailOutput(Mailer $mailer, array $addresses, bool $onlyIfOutputExists = true): void
+            {
+                $this->sent = [$addresses, $onlyIfOutputExists];
+            }
+        };
+        $event->emailOutputTo(['ops@example.com']);
+
+        try {
+            $event->run();
+
+            $this->assertSame([['ops@example.com'], true], $event->sent);
+        } finally {
+            if (is_file($event->output)) {
+                unlink($event->output);
+            }
+        }
     }
 
     public function testOnSuccessCallbackRuns(): void
