@@ -60,7 +60,9 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
     public function execute(): ?int
     {
         $this->io->info('Starting schedule sync...');
+
         $dryRun = $this->args->getOption('dry-run');
+        $keepOld = (bool)$this->args->getOption('keep-old');
         if ($dryRun) {
             $this->io->warning('DRY RUN MODE - No changes will be made');
         }
@@ -70,10 +72,29 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
             $service = new ScheduleMonitorService($schedule);
 
             if ($dryRun) {
-                $this->io->info('DRY RUN: Would sync monitored tasks');
+                $preview = $service->previewSync($keepOld);
+
+                $this->io->info(sprintf(
+                    'Would create %d task(s): %s',
+                    count($preview['created']),
+                    $preview['created'] === [] ? 'none' : implode(', ', $preview['created']),
+                ));
+                $this->io->info(sprintf(
+                    'Would update %d task(s): %s',
+                    count($preview['updated']),
+                    $preview['updated'] === [] ? 'none' : implode(', ', $preview['updated']),
+                ));
+                $this->io->info(sprintf(
+                    'Would remove %d task(s): %s',
+                    count($preview['removed']),
+                    $preview['removed'] === [] ? 'none' : implode(', ', $preview['removed']),
+                ));
+                if ($preview['duplicates'] > 0) {
+                    $this->io->warning(sprintf('Skipped %d duplicate task(s) with names already in the schedule', $preview['duplicates']));
+                }
                 $this->io->success('DRY RUN completed');
             } else {
-                $result = $service->syncMonitoredTasks();
+                $result = $service->syncMonitoredTasks($keepOld);
 
                 $this->io->success(sprintf(
                     'Successfully synced %d tasks (%d created, %d updated, %d removed)',
@@ -82,6 +103,10 @@ class ScheduleMonitorSyncCommand extends BaseSchedulerCommand
                     $result['updated'],
                     $result['removed'],
                 ));
+
+                if ($result['duplicates'] > 0) {
+                    $this->io->warning(sprintf('Skipped %d duplicate task(s) with names already in the schedule', $result['duplicates']));
+                }
             }
 
             return static::CODE_SUCCESS;

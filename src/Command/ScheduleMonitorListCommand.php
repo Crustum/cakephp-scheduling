@@ -3,10 +3,19 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Command;
 
+use Cake\Console\ConsoleIoInterface;
 use Cake\Console\ConsoleOptionParser;
 use Cake\ORM\TableRegistry;
+use Cron\CronExpression;
+use Crustum\Scheduling\Model\Entity\MonitoredScheduledTask;
+use Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable;
+use Crustum\Scheduling\SchedulingMonitor;
+use DateTimeImmutable;
+use DateTimeInterface;
 use Exception;
+use LogicException;
 use Override;
+use Throwable;
 
 /**
  * Schedule Monitor List Command
@@ -41,8 +50,8 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
     protected function buildOptionParser(ConsoleOptionParser $parser): ConsoleOptionParser
     {
         $parser->addOption('status', [
-            'help' => 'Filter by status (running, failed, completed, overdue)',
-            'choices' => ['running', 'failed', 'completed', 'overdue'],
+            'help' => 'Filter by status (running, failed, completed, overdue, unknown)',
+            'choices' => ['running', 'failed', 'completed', 'overdue', 'unknown'],
         ])
             ->addOption('type', [
                 'help' => 'Filter by task type',
@@ -88,6 +97,13 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                     case 'overdue':
                         $query = $MonitoredTasks->findOverdue($query, []);
                         break;
+                    case 'unknown':
+                        $query = $query->where([
+                            'last_started IS' => null,
+                            'last_finished IS' => null,
+                            'last_failed IS' => null,
+                        ]);
+                        break;
                 }
             }
 
@@ -97,26 +113,41 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
             }
 
             $recent = $this->args->getOption('recent');
-            if ($recent) {
-                $query = $MonitoredTasks->findRecent($query, ['hours' => (int)$recent]);
+            if ($recent !== null) {
+                $recentString = (string)$recent;
+                if (!ctype_digit($recentString) || (int)$recentString < 1) {
+                    $this->io->error('Recent must be a positive number of hours.');
+
+                    return static::CODE_ERROR;
+                }
+
+                $query = $MonitoredTasks->findRecent($query, ['hours' => (int)$recentString]);
             }
 
             $tasks = $query->orderByDesc('last_started')->toArray();
 
+            $format = $this->args->getOption('format');
+
             if (empty($tasks)) {
-                $this->io->info('No monitored tasks found');
+                if ($format === 'json') {
+                    $this->io->out('[]');
+                } else {
+                    $this->io->info('No monitored tasks found');
+                    $this->outputLiveDiagnostics($this->io, $MonitoredTasks);
+                }
 
                 return static::CODE_SUCCESS;
             }
 
-            $format = $this->args->getOption('format');
             if ($format === 'json') {
                 $this->outputJson($tasks);
-            } else {
-                $this->outputTable($tasks);
+
+                return static::CODE_SUCCESS;
             }
 
-            $stats = $MonitoredTasks->getStatistics();
+            $this->outputTable($tasks);
+
+            $stats = $this->statisticsForTasks($MonitoredTasks, $tasks);
             $this->io->out('');
             $this->io->info(sprintf(
                 'Statistics: %d total, %d running, %d failed, %d completed, %d overdue',
@@ -126,6 +157,8 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 $stats['completed'],
                 $stats['overdue'],
             ));
+
+            $this->outputLiveDiagnostics($this->io, $MonitoredTasks);
 
             return static::CODE_SUCCESS;
         } catch (Exception $exception) {
@@ -143,7 +176,7 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
      */
     private function outputTable(array $tasks): void
     {
-        $headers = ['Name', 'Type', 'Status', 'Last Started', 'Last Finished', 'Last Failed', 'Cron Expression'];
+        $headers = ['Name', 'Type', 'Status', 'Last Started', 'Last Finished', 'Last Failed', 'Next Run', 'Cron Expression'];
         $rows = [$headers];
 
         /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
@@ -152,6 +185,8 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
         foreach ($tasks as $task) {
             $statusInfo = $MonitoredTasks->getTaskStatusInfo($task);
 
+            $nextRun = $this->nextRunForTask($task);
+
             $rows[] = [
                 $statusInfo['name'],
                 $statusInfo['type'],
@@ -159,6 +194,7 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 $statusInfo['last_started'],
                 $statusInfo['last_finished'],
                 $statusInfo['last_failed'],
+                $nextRun?->format('Y-m-d H:i:s') ?? 'Unknown',
                 $statusInfo['cron_expression'],
             ];
         }
@@ -187,15 +223,153 @@ class ScheduleMonitorListCommand extends BaseSchedulerCommand
                 'cron_expression' => $statusInfo['cron_expression'],
                 'timezone' => $task->get('timezone'),
                 'grace_time_in_minutes' => $statusInfo['grace_time_in_minutes'],
-                'last_started' => $statusInfo['last_started'],
-                'last_finished' => $statusInfo['last_finished'],
-                'last_failed' => $statusInfo['last_failed'],
-                'last_skipped' => $statusInfo['last_skipped'],
-                'created' => $statusInfo['created'],
-                'modified' => $statusInfo['modified'],
+                'next_run' => $this->formatJsonDate($this->nextRunForTask($task)),
+                'last_started' => $this->formatJsonDate($task->get('last_started')),
+                'last_finished' => $this->formatJsonDate($task->get('last_finished')),
+                'last_failed' => $this->formatJsonDate($task->get('last_failed')),
+                'last_skipped' => $this->formatJsonDate($task->get('last_skipped')),
+                'created' => $this->formatJsonDate($task->get('created')),
+                'modified' => $this->formatJsonDate($task->get('modified')),
             ];
         }
 
         $this->io->out(json_encode($data, JSON_PRETTY_PRINT) ?: '{}');
+    }
+
+    /**
+     * Compute statistics over the displayed (filtered) tasks.
+     *
+     * @param \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks The table
+     * @param array<\Crustum\Scheduling\Model\Entity\MonitoredScheduledTask> $tasks The displayed tasks
+     * @return array{total: int, running: int, failed: int, completed: int, overdue: int} The statistics
+     */
+    private function statisticsForTasks(MonitoredScheduledTasksTable $MonitoredTasks, array $tasks): array
+    {
+        $stats = ['total' => count($tasks), 'running' => 0, 'failed' => 0, 'completed' => 0, 'overdue' => 0];
+
+        foreach ($tasks as $task) {
+            $statusInfo = $MonitoredTasks->getTaskStatusInfo($task);
+            $status = $statusInfo['status'];
+            if (isset($stats[$status])) {
+                $stats[$status]++;
+            }
+            if (!empty($statusInfo['is_overdue'])) {
+                $stats['overdue']++;
+            }
+        }
+
+        return $stats;
+    }
+
+    /**
+     * Get the next run date for a monitored task.
+     *
+     * @param \Crustum\Scheduling\Model\Entity\MonitoredScheduledTask $task The task
+     * @return \DateTimeInterface|null The next run date, or null when it cannot be computed
+     */
+    private function nextRunForTask(MonitoredScheduledTask $task): ?DateTimeInterface
+    {
+        $cronExpression = $task->get('cron_expression');
+        if (!is_string($cronExpression) || $cronExpression === '') {
+            return null;
+        }
+
+        try {
+            $timezone = $task->get('timezone');
+
+            return (new CronExpression($cronExpression))->getNextRunDate(
+                new DateTimeImmutable('now'),
+                0,
+                false,
+                is_string($timezone) && $timezone !== '' ? $timezone : null,
+            );
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Output diagnostics comparing the live schedule with monitored rows.
+     *
+     * @param \Cake\Console\ConsoleIoInterface $io The console io
+     * @param \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks The table
+     * @return void
+     */
+    private function outputLiveDiagnostics(ConsoleIoInterface $io, MonitoredScheduledTasksTable $MonitoredTasks): void
+    {
+        $databaseNames = $MonitoredTasks->find()
+            ->select(['name'])
+            ->all()
+            ->extract('name')
+            ->toArray();
+
+        $liveNames = [];
+        $unnamed = [];
+        foreach ($this->getSchedule()->events() as $event) {
+            if (!$event->shouldMonitor()) {
+                continue;
+            }
+
+            $command = null;
+            try {
+                $command = $event->getCommand();
+            } catch (LogicException) {
+                $command = null;
+            }
+
+            $name = SchedulingMonitor::generateEventName($event, $command);
+            if ($name === null) {
+                $unnamed[] = $event->getSummaryForDisplay();
+
+                continue;
+            }
+
+            $liveNames[] = $name;
+        }
+
+        $ready = array_values(array_diff(array_unique($liveNames), $databaseNames));
+        $duplicates = array_values(array_filter(
+            array_count_values($liveNames),
+            static fn(int $count): bool => $count > 1,
+        ));
+
+        if ($ready !== []) {
+            $io->out('');
+            $io->info('Tasks ready for monitoring (run "schedule monitor sync" to start monitoring):');
+            foreach ($ready as $name) {
+                $io->out('  - ' . $name);
+            }
+        }
+
+        if ($unnamed !== []) {
+            $io->out('');
+            $io->info('Unnamed monitored tasks (set a monitor name or description):');
+            foreach ($unnamed as $summary) {
+                $io->out('  - ' . $summary);
+            }
+        }
+
+        if ($duplicates !== []) {
+            $io->out('');
+            $io->info('Duplicate monitored task names:');
+            foreach (array_keys($duplicates) as $name) {
+                $io->out('  - ' . $name);
+            }
+        }
+    }
+
+    /**
+     * Format a date value for JSON output as ISO 8601, or null when unset.
+     *
+     * @param mixed $value The date value
+     * @return string|null
+     */
+    private function formatJsonDate(mixed $value): ?string
+    {
+        if ($value instanceof DateTimeInterface) {
+            return $value->format(DateTimeInterface::ATOM);
+        }
+
+        return null;
     }
 }

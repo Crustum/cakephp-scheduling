@@ -6,6 +6,7 @@ namespace Crustum\Scheduling\Test\TestCase;
 use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\CallbackEvent;
+use Crustum\Scheduling\Schedule;
 use Exception;
 use InvalidArgumentException;
 use LogicException;
@@ -74,6 +75,48 @@ class CallbackEventTest extends TestCase
 
         $this->assertSame(2, $runs);
         $this->assertTrue($success);
+    }
+
+    public function testRunReturnsCallbackResult(): void
+    {
+        $event = new CallbackEvent($this->mutex, fn(): int => 42);
+
+        $this->assertSame(42, $event->run());
+    }
+
+    public function testRunReturnsFalseCallbackResult(): void
+    {
+        $event = new CallbackEvent($this->mutex, fn(): false => false);
+
+        $this->assertFalse($event->run());
+        $this->assertSame(1, $event->exitCode);
+    }
+
+    public function testCallbackReceivesEventByType(): void
+    {
+        $schedule = new Schedule();
+
+        $receivedEvent = null;
+        $event = $schedule->call(function (CallbackEvent $callbackEvent) use (&$receivedEvent): void {
+            $receivedEvent = $callbackEvent;
+        });
+
+        $event->run();
+
+        $this->assertSame($event, $receivedEvent);
+    }
+
+    public function testBeforeCallbackReceivesEventByType(): void
+    {
+        $received = null;
+        $event = new CallbackEvent($this->mutex, fn(): null => null);
+        $event->before(function (CallbackEvent $scheduled) use (&$received): void {
+            $received = $scheduled;
+        });
+
+        $event->run();
+
+        $this->assertSame($event, $received);
     }
 
     public function testConstructorWithParameters(): void

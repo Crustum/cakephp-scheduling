@@ -3,9 +3,8 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Command;
 
-use Cake\Chronos\Chronos;
+use Cake\Console\ConsoleIoInterface;
 use Cake\Console\ConsoleOptionParser;
-use Cake\Lock\Lock;
 use Throwable;
 
 /**
@@ -30,7 +29,7 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
      */
     public static function getDescription(): string
     {
-        return 'Clear scheduler mutex locks';
+        return 'Delete the cached mutex files created by scheduler';
     }
 
     /**
@@ -43,11 +42,6 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
     {
         $parser = parent::buildOptionParser($parser);
         $parser->setDescription(self::getDescription())
-            ->addOption('store', [
-                'short' => 's',
-                'help' => 'The lock configuration to clear (default: scheduler_mutex)',
-                'default' => 'scheduler_mutex',
-            ])
             ->addOption('pattern', [
                 'short' => 'p',
                 'help' => 'Clear only mutexes matching this pattern',
@@ -63,20 +57,35 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
      */
     public function execute(): ?int
     {
-        $store = $this->args->getOption('store');
         $pattern = $this->args->getOption('pattern');
-        $storeString = is_string($store) ? $store : 'scheduler_mutex';
-
-        $this->io->info('Clearing scheduler mutex locks...');
 
         try {
+            $events = $this->getSchedule()->events();
+
             if ($pattern && is_string($pattern)) {
-                $cleared = $this->clearMutexesByPattern($storeString, $pattern);
-            } else {
-                $cleared = $this->clearAllMutexes($storeString);
+                $events = array_values(array_filter(
+                    $events,
+                    static function ($event) use ($pattern): bool {
+                        $candidates = [
+                            $event->mutexName(),
+                            $event->getSummaryForDisplay(),
+                            $event->getExpression(),
+                            $event->getDescription() ?? '',
+                            $event->command ?? '',
+                        ];
+
+                        return array_any($candidates, fn(string $candidate): bool => str_contains($candidate, $pattern));
+                    },
+                ));
             }
 
-            $this->io->success(sprintf('Cleared %d scheduler mutex lock(s) from lock configuration: %s', $cleared, $storeString));
+            $cleared = $this->clearMutexes($events, $this->io);
+
+            if ($cleared === 0) {
+                $this->io->info('No mutex files were found.');
+            } else {
+                $this->io->success(sprintf('Cleared %d scheduler mutex lock(s).', $cleared));
+            }
 
             return static::CODE_SUCCESS;
         } catch (Throwable $throwable) {
@@ -87,56 +96,25 @@ class ScheduleClearCacheCommand extends BaseSchedulerCommand
     }
 
     /**
-     * Force release the mutex locks of every scheduled event.
-     *
-     * @param string $store The lock configuration
-     * @return int Number of events cleared
-     */
-    protected function clearAllMutexes(string $store): int
-    {
-        $cleared = $this->forceReleaseForEvents($this->getSchedule()->events(), $store);
-        $this->io->info(sprintf('Cleared scheduler mutex locks for %d event(s) from lock configuration: %s', $cleared, $store));
-
-        return $cleared;
-    }
-
-    /**
-     * Force release mutex locks of events whose mutex name matches a pattern.
-     *
-     * @param string $store The lock configuration
-     * @param string $pattern The pattern to match
-     * @return int Number of events cleared
-     */
-    protected function clearMutexesByPattern(string $store, string $pattern): int
-    {
-        $this->io->info(sprintf('Clearing mutex locks matching pattern: %s', $pattern));
-
-        $events = array_values(array_filter(
-            $this->getSchedule()->events(),
-            static fn($event): bool => str_contains($event->mutexName(), $pattern),
-        ));
-        $cleared = $this->forceReleaseForEvents($events, $store);
-        $this->io->info(sprintf('Cleared scheduler mutex locks for %d event(s) matching pattern: %s', $cleared, $pattern));
-
-        return $cleared;
-    }
-
-    /**
-     * Force release event mutex and current-minute scheduling mutex keys.
+     * Release the mutex of every event that currently holds one.
      *
      * @param array<int, \Crustum\Scheduling\Event> $events Events to clear
-     * @param string $store The lock configuration
-     * @return int Number of events cleared
+     * @param \Cake\Console\ConsoleIoInterface $io The console io
+     * @return int Number of mutexes cleared
      */
-    protected function forceReleaseForEvents(array $events, string $store): int
+    protected function clearMutexes(array $events, ConsoleIoInterface $io): int
     {
-        $now = Chronos::now()->format('Hi');
+        $cleared = 0;
 
         foreach ($events as $event) {
-            Lock::forceRelease($event->mutexName(), $store);
-            Lock::forceRelease($event->mutexName() . $now, $store);
+            if ($event->mutex->exists($event)) {
+                $io->info(sprintf('Deleting mutex for [%s]', $event->getSummaryForDisplay()));
+
+                $event->mutex->forget($event);
+                $cleared++;
+            }
         }
 
-        return count($events);
+        return $cleared;
     }
 }

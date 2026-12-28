@@ -62,9 +62,21 @@ class ScheduleRunCommand extends BaseSchedulerCommand
      */
     public function execute(): ?int
     {
+        $commandStartedAt = Chronos::now();
         $schedule = $this->getSchedule();
-        $dueEvents = $schedule->dueEvents();
         $verbose = (bool)$this->args->getOption('verbose');
+        $quiet = (bool)$this->args->getOption('quiet');
+
+        try {
+            $service = new ScheduleMonitorService($schedule);
+            $service->syncMonitoredTasks(keepOld: true);
+        } catch (Throwable $throwable) {
+            if (!$quiet) {
+                $this->io->warning(sprintf('Failed to sync monitored tasks: %s', $throwable->getMessage()));
+            }
+        }
+
+        $dueEvents = $schedule->dueEvents();
         if ($dueEvents === []) {
             if ($verbose) {
                 $this->io->info('No scheduled events are due to run.');
@@ -75,19 +87,9 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
         $this->io->info(sprintf('Running %d scheduled event(s)...', count($dueEvents)));
         $startedAt = microtime(true);
-        $hasError = false;
-        try {
-            $service = new ScheduleMonitorService($schedule);
-            $service->syncMonitoredTasks();
-        } catch (Exception) {
-        }
 
         $paused = Schedule::isPaused();
         foreach ($dueEvents as $event) {
-            if ($event->isRepeatable()) {
-                continue;
-            }
-
             if ($paused && !$event->runsWhenPaused()) {
                 $this->dispatchSchedulerEvent(new ScheduledTaskSkipped($event, ScheduledTaskSkipReasonEnum::Paused));
                 continue;
@@ -101,7 +103,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 continue;
             }
 
-            if ($event->onOneServer && !$schedule->serverShouldRun($event, Chronos::now())) {
+            if ($event->onOneServer && !$schedule->serverShouldRun($event, $commandStartedAt)) {
                 $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
                     $event,
                     ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
@@ -113,9 +115,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 continue;
             }
 
-            if (!$this->runEvent($event, $verbose)) {
-                $hasError = true;
-            }
+            $this->runEvent($event, $verbose);
         }
 
         $repeatableEvents = array_filter($dueEvents, static fn($event) => $event->isRepeatable());
@@ -125,13 +125,15 @@ class ScheduleRunCommand extends BaseSchedulerCommand
         }
 
         if ($repeatableEvents !== []) {
-            $this->repeatEvents($repeatableEvents, $verbose);
+            $this->repeatEvents($repeatableEvents, $verbose, $commandStartedAt);
         }
 
         $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
         $this->io->success(sprintf('Scheduled events completed in %sms.', $runtime));
 
-        return $hasError ? static::CODE_ERROR : static::CODE_SUCCESS;
+        // Task failures surface through events and error output; the run
+        // command itself only fails when the scheduler cannot proceed.
+        return static::CODE_SUCCESS;
     }
 
     /**
@@ -158,6 +160,29 @@ class ScheduleRunCommand extends BaseSchedulerCommand
             $runtime = round((microtime(true) - $startedAt) * 1000.0, 2);
 
             $this->dispatchSchedulerEvent(new ScheduledTaskFinished($this, $event, $runtime));
+
+            if (
+                !$event->runInBackground
+                && !$event->skippedBecauseOverlapping
+                && ($event->exitCode ?? 0) !== 0
+            ) {
+                $exception = new Exception(
+                    sprintf('Scheduled command [%s] failed with exit code [%d].', $summary, $event->exitCode),
+                    $event->exitCode,
+                );
+
+                $this->dispatchSchedulerEvent(new ScheduledTaskFailed(
+                    $this,
+                    $event,
+                    $exception,
+                    $runtime,
+                ));
+
+                $this->io->error(sprintf('Failed to run scheduled command: %s - %s', $summary, $exception->getMessage()));
+
+                return false;
+            }
+
             if ($verbose) {
                 if ($event->skippedBecauseOverlapping) {
                     $this->io->info(sprintf('Skipped scheduled command due to overlapping: %s', $summary));
@@ -186,14 +211,16 @@ class ScheduleRunCommand extends BaseSchedulerCommand
      *
      * @param array<\Crustum\Scheduling\Event> $events The repeatable events
      * @param bool $verbose Whether to show verbose output
-     * @return void
+     * @param \Cake\Chronos\Chronos $startedAt The command start time
+     * @return bool True when any repeat run failed
      */
-    protected function repeatEvents(array $events, bool $verbose): void
+    protected function repeatEvents(array $events, bool $verbose, Chronos $startedAt): bool
     {
-        $startedAt = Chronos::now();
+        $hasError = false;
+        $hasEnteredMaintenanceMode = false;
         $endOfMinute = $startedAt->setTime(
-            (int)$startedAt->hour,
-            (int)$startedAt->minute,
+            $startedAt->hour,
+            $startedAt->minute,
             59,
             999_999,
         );
@@ -214,7 +241,7 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
             foreach ($events as $event) {
                 if (Schedule::shouldInterrupt($startedAt)) {
-                    return;
+                    return $hasError;
                 }
 
                 if (!$event->shouldRepeatNow()) {
@@ -222,7 +249,13 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                 }
 
                 if (Chronos::now()->greaterThan($endOfMinute)) {
-                    return;
+                    return $hasError;
+                }
+
+                $hasEnteredMaintenanceMode = $hasEnteredMaintenanceMode || Schedule::isInMaintenanceMode();
+
+                if ($hasEnteredMaintenanceMode && !$event->runsInMaintenanceMode()) {
+                    continue;
                 }
 
                 if ($paused && !$event->runsWhenPaused()) {
@@ -230,15 +263,6 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                         $event,
                         ScheduledTaskSkipReasonEnum::Paused,
                     ));
-                    continue;
-                }
-
-                if ($event->shouldSkipDueToOverlapping()) {
-                    $event->skippedBecauseOverlapping = true;
-                    if ($verbose) {
-                        $this->io->info(sprintf('Skipping repeatable [%s] - overlapping execution.', $event->getSummaryForDisplay()));
-                    }
-
                     continue;
                 }
 
@@ -256,7 +280,11 @@ class ScheduleRunCommand extends BaseSchedulerCommand
 
                 if ($event->onOneServer) {
                     $schedule = $this->getSchedule();
-                    if (!$schedule->serverShouldRun($event, Chronos::now())) {
+                    if (!$schedule->serverShouldRun($event, $startedAt)) {
+                        $this->dispatchSchedulerEvent(new ScheduledTaskSkipped(
+                            $event,
+                            ScheduledTaskSkipReasonEnum::RanOnAnotherServer,
+                        ));
                         if ($verbose) {
                             $this->io->info(sprintf('Skipping repeatable [%s] because the command already ran on another server.', $event->getSummaryForDisplay()));
                         }
@@ -265,14 +293,28 @@ class ScheduleRunCommand extends BaseSchedulerCommand
                     }
                 }
 
-                $this->runEvent($event, $verbose);
+                if (!$this->runEvent($event, $verbose)) {
+                    $hasError = true;
+                }
             }
 
-            usleep(100_000);
+            $this->sleep();
         }
 
         if ($verbose) {
             $this->io->info('Finished running repeatable events for this minute.');
         }
+
+        return $hasError;
+    }
+
+    /**
+     * Sleep briefly between repeat loop polls.
+     *
+     * @return void
+     */
+    protected function sleep(): void
+    {
+        usleep(100_000);
     }
 }

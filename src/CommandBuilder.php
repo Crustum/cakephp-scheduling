@@ -36,7 +36,7 @@ class CommandBuilder
         $command = $this->normalizeCommandForOS($event->getCommand());
 
         if ($event->output !== $event->getDefaultOutput()) {
-            $output = $this->escapeArgument($event->output);
+            $output = self::escapeArgument($event->output);
             $command .= ($event->shouldAppendOutput ? ' >> ' : ' > ') . $output . ' 2>&1';
         }
 
@@ -52,7 +52,7 @@ class CommandBuilder
     protected function buildBackgroundCommand(Event $event): string
     {
         $command = $this->normalizeCommandForOS($event->getCommand());
-        $output = $this->escapeArgument($event->output);
+        $output = self::escapeArgument($event->output);
         $redirect = $event->shouldAppendOutput ? ' >> ' : ' > ';
 
         $finished = $this->normalizeCommandForOS(
@@ -79,7 +79,7 @@ class CommandBuilder
                 . ' 2>&1 ; '
                 . $finished
                 . ' "$?") > '
-                . $this->escapeArgument($event->getDefaultOutput())
+                . self::escapeArgument($event->getDefaultOutput())
                 . ' 2>&1 &',
         );
     }
@@ -97,7 +97,7 @@ class CommandBuilder
             return $command;
         }
 
-        return 'sudo -u ' . $event->user . ' -- sh -c ' . $this->escapeArgument($command);
+        return 'sudo -u ' . $event->user . ' -- sh -c ' . self::escapeArgument($command);
     }
 
     /**
@@ -106,10 +106,36 @@ class CommandBuilder
      * @param string $argument The argument to escape
      * @return string The escaped argument
      */
-    protected function escapeArgument(string $argument): string
+    public static function escapeArgument(string $argument): string
     {
         if (self::isWindows()) {
-            return '"' . str_replace('"', '""', $argument) . '"';
+            if ($argument === '') {
+                return '""';
+            }
+
+            $escapedArgument = '';
+            $quote = false;
+
+            $parts = preg_split('/(")/', $argument, -1, PREG_SPLIT_NO_EMPTY | PREG_SPLIT_DELIM_CAPTURE) ?: [];
+            foreach ($parts as $part) {
+                if ($part === '"') {
+                    $escapedArgument .= '\\"';
+                } elseif (strlen($part) > 2 && $part[0] === '%' && str_ends_with($part, '%')) {
+                    $escapedArgument .= '^%"' . substr($part, 1, -1) . '"^%';
+                } else {
+                    if (str_ends_with($part, '\\')) {
+                        $part .= '\\';
+                    }
+                    $quote = true;
+                    $escapedArgument .= $part;
+                }
+            }
+
+            if ($quote) {
+                $escapedArgument = '"' . $escapedArgument . '"';
+            }
+
+            return $escapedArgument;
         }
 
         return "'" . str_replace("'", "'\"'\"'", $argument) . "'";
@@ -216,27 +242,26 @@ class CommandBuilder
     {
         $remainder = self::stripCakeCommandPrefix($command);
         if ($remainder === null) {
-            return str_replace(PHP_BINARY, self::getPhpBinary(), $command);
+            $phpBinaries = array_values(array_unique([self::getPhpBinary(), PHP_BINARY]));
+
+            return str_replace($phpBinaries, 'php', $command);
         }
 
-        return self::getCakeCommandPrefix() . $remainder;
+        return 'php ' . self::getCakeScriptPath() . ' ' . $remainder;
     }
 
     /**
      * Normalize command for the current operating system.
      *
      * Ensures the CakePHP script is always invoked through the PHP
-     * interpreter and normalizes directory separators on Windows.
+     * interpreter. The command remainder is left untouched so argument
+     * values keep their original form on every operating system.
      *
      * @param string $command The command to normalize
      * @return string The normalized command
      */
     protected function normalizeCommandForOS(string $command): string
     {
-        if (self::isWindows()) {
-            $command = str_replace('/', '\\', $command);
-        }
-
         $remainder = self::stripCakeCommandPrefix($command);
         if ($remainder !== null) {
             return self::getCakeCommandPrefix() . $remainder;

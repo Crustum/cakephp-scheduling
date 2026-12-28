@@ -4,13 +4,16 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Model\Table;
 
 use Cake\Core\Configure;
+use Cake\Database\Expression\IdentifierExpression;
 use Cake\I18n\DateTime;
 use Cake\ORM\Query\SelectQuery;
 use Cake\ORM\RulesChecker;
 use Cake\ORM\Table;
 use Cake\Validation\Validator;
+use Cron\CronExpression;
 use Crustum\Scheduling\Model\Entity\MonitoredScheduledTask;
 use Crustum\Scheduling\Model\Entity\MonitoredScheduledTaskLogItem;
+use Throwable;
 
 /**
  * MonitoredScheduledTasks Model
@@ -139,19 +142,33 @@ class MonitoredScheduledTasksTable extends Table
      */
     public function findRunning(SelectQuery $query, array $options): SelectQuery
     {
-        return $query->where([
+        return $query->where($this->runningConditions());
+    }
+
+    /**
+     * Array conditions matching tasks that are currently running.
+     *
+     * A task is running when it has a start timestamp that is not followed
+     * by a finish or a failure. Each follow-up timestamp may still be NULL,
+     * which is why the finish and failure checks are independent OR groups:
+     * distributing them into a single OR would lose tasks that restarted
+     * after a successful finish (their failure timestamp is still NULL).
+     *
+     * @return array<int|string, mixed>
+     */
+    protected function runningConditions(): array
+    {
+        return [
             'last_started IS NOT' => null,
-            'OR' => [
-                [
-                    'last_finished IS' => null,
-                    'last_failed IS' => null,
-                ],
-                [
-                    'last_started > last_finished',
-                    'last_started > last_failed',
-                ],
-            ],
-        ]);
+            ['OR' => [
+                'last_finished IS' => null,
+                'last_started >' => new IdentifierExpression('last_finished'),
+            ]],
+            ['OR' => [
+                'last_failed IS' => null,
+                'last_started >' => new IdentifierExpression('last_failed'),
+            ]],
+        ];
     }
 
     /**
@@ -165,10 +182,11 @@ class MonitoredScheduledTasksTable extends Table
     {
         return $query->where([
             'last_failed IS NOT' => null,
-            'OR' => [
+            ['OR' => [
                 'last_finished IS' => null,
-                'last_failed > last_finished',
-            ],
+                'last_failed >' => new IdentifierExpression('last_finished'),
+            ]],
+            ['NOT' => $this->runningConditions()],
         ]);
     }
 
@@ -183,15 +201,21 @@ class MonitoredScheduledTasksTable extends Table
     {
         return $query->where([
             'last_finished IS NOT' => null,
-            'last_failed IS' => null,
+            ['OR' => [
+                'last_failed IS' => null,
+                'last_finished >=' => new IdentifierExpression('last_failed'),
+            ]],
+            ['NOT' => $this->runningConditions()],
         ]);
     }
 
     /**
-     * Find tasks that haven't run recently.
+     * Find tasks that finished too late to be re-run on schedule.
      *
-     * A task is overdue if it started more than grace time ago
-     * and is still running (hasn't finished or failed since starting).
+     * A task is overdue when the next scheduled run after its last finish
+     * (or creation), plus the grace time, is in the past. The grace time
+     * defaults to each task's own `grace_time_in_minutes` and can be
+     * overridden with the `grace_time_minutes` option.
      *
      * @param \Cake\ORM\Query\SelectQuery<\Crustum\Scheduling\Model\Entity\MonitoredScheduledTask> $query The query to modify
      * @param array<string, mixed> $options The options containing the grace time in minutes
@@ -199,11 +223,25 @@ class MonitoredScheduledTasksTable extends Table
      */
     public function findOverdue(SelectQuery $query, array $options): SelectQuery
     {
-        $graceTime = $options['grace_time_minutes'] ?? 5;
-        $cutoffTime = DateTime::now()->subMinutes($graceTime);
+        $graceOverride = isset($options['grace_time_minutes'])
+            ? (int)$options['grace_time_minutes']
+            : null;
 
-        return $this->find('running', options: $options)
-            ->andWhere(['last_started <' => $cutoffTime]);
+        $overdueIds = [];
+        $candidates = $this->find()
+            ->select(['id', 'cron_expression', 'timezone', 'grace_time_in_minutes', 'last_finished', 'created'])
+            ->toArray();
+        foreach ($candidates as $task) {
+            if ($this->isTaskOverdue($task, $graceOverride)) {
+                $overdueIds[] = $task->get('id');
+            }
+        }
+
+        if ($overdueIds === []) {
+            return $query->where(['id' => -1]);
+        }
+
+        return $query->where(['id IN' => $overdueIds]);
     }
 
     /**
@@ -264,32 +302,6 @@ class MonitoredScheduledTasksTable extends Table
         $task = $existingTask ? $this->patchEntity($existingTask, $taskData) : $this->newEntity($taskData);
 
         return $this->saveOrFail($task);
-    }
-
-    /**
-     * Mark a task as started.
-     *
-     * @param string $name The task name
-     * @param array<string, mixed> $meta The metadata
-     * @return \Crustum\Scheduling\Model\Entity\MonitoredScheduledTask|null
-     */
-    public function markAsStarted(string $name, array $meta = []): ?MonitoredScheduledTask
-    {
-        $task = $this->getByName($name);
-        if (!$task instanceof MonitoredScheduledTask) {
-            return null;
-        }
-
-        $task->set('last_started', DateTime::now());
-        $this->saveOrFail($task);
-
-        $this->MonitoredScheduledTaskLogItems->createLogItem(
-            $task->get('id'),
-            MonitoredScheduledTaskLogItem::TYPE_STARTING,
-            $meta,
-        );
-
-        return $task;
     }
 
     /**
@@ -397,19 +409,37 @@ class MonitoredScheduledTasksTable extends Table
      * Check if task is overdue.
      *
      * @param \Crustum\Scheduling\Model\Entity\MonitoredScheduledTask $task The task
+     * @param int|null $graceOverride Grace time in minutes, overriding the task setting
      * @return bool
      */
-    protected function isTaskOverdue(MonitoredScheduledTask $task): bool
+    protected function isTaskOverdue(MonitoredScheduledTask $task, ?int $graceOverride = null): bool
     {
-        $lastFinished = $task->get('last_finished');
-        if (!$lastFinished) {
+        $anchor = $task->get('last_finished') ?? $task->get('created');
+        if ($anchor === null) {
             return false;
         }
 
-        $graceTime = $task->get('grace_time_in_minutes') ?? 5;
-        $expectedNextRun = $lastFinished->addMinutes($graceTime);
+        $graceTime = $graceOverride ?? $task->get('grace_time_in_minutes') ?? 5;
 
-        return $expectedNextRun->isPast();
+        $nextRun = $anchor;
+        $cronExpression = $task->get('cron_expression');
+        if (is_string($cronExpression) && $cronExpression !== '') {
+            try {
+                $timezone = $task->get('timezone');
+                $nextRun = (new CronExpression($cronExpression))->getNextRunDate(
+                    $anchor,
+                    0,
+                    false,
+                    is_string($timezone) ? $timezone : null,
+                );
+            } catch (Throwable) {
+                $nextRun = $anchor;
+            }
+        }
+
+        $deadline = $nextRun->getTimestamp() + ((int)$graceTime * 60);
+
+        return $deadline < DateTime::now()->getTimestamp();
     }
 
     /**
@@ -428,23 +458,6 @@ class MonitoredScheduledTasksTable extends Table
         $format ??= Configure::read('Scheduling.date_format', 'Y-m-d H:i:s');
 
         return $datetime->format($format);
-    }
-
-    /**
-     * Clean up old log items.
-     *
-     * @param int|null $days The number of days to keep (uses config if null)
-     * @return int The number of deleted items
-     */
-    public function cleanupOldLogItems(?int $days = null): int
-    {
-        $days ??= Configure::read('Scheduling.delete_log_items_older_than_days', 30);
-
-        $cutoffDate = DateTime::now()->subDays($days);
-
-        return $this->MonitoredScheduledTaskLogItems->deleteAll([
-            'created <' => $cutoffDate,
-        ]);
     }
 
     /**

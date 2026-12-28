@@ -3,16 +3,19 @@ declare(strict_types=1);
 
 namespace Crustum\Scheduling\Command;
 
+use Cake\Console\CommandHiddenInterface;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Event\ScheduledBackgroundTaskFinished;
+use Override;
 
 /**
  * Schedule Finish Command
  *
  * Handles the completion of background scheduled tasks.
  */
-class ScheduleFinishCommand extends BaseSchedulerCommand
+class ScheduleFinishCommand extends BaseSchedulerCommand implements CommandHiddenInterface
 {
     /**
      * @inheritDoc
@@ -27,9 +30,10 @@ class ScheduleFinishCommand extends BaseSchedulerCommand
      *
      * @return string
      */
+    #[Override]
     public static function getDescription(): string
     {
-        return 'Handle the completion of a background scheduled task';
+        return 'Handle the completion of a scheduled command';
     }
 
     /**
@@ -48,7 +52,8 @@ class ScheduleFinishCommand extends BaseSchedulerCommand
             ])
             ->addArgument('exit-code', [
                 'help' => 'The exit code of the completed task',
-                'required' => true,
+                'required' => false,
+                'default' => '0',
             ]);
 
         return $parser;
@@ -69,13 +74,32 @@ class ScheduleFinishCommand extends BaseSchedulerCommand
         foreach ($matchingEvents as $event) {
             $event->finish($exitCode);
 
-            $this->dispatchSchedulerEvent(new ScheduledBackgroundTaskFinished($this, $event));
-        }
+            $this->dispatchSchedulerEvent(new ScheduledBackgroundTaskFinished($this, $event, $this->runtime()));
 
-        if ($this->io->level() >= ConsoleIo::VERBOSE) {
-            $this->io->info(sprintf('Background task finished: %s (exit code: %d)', $mutexName, $exitCode));
+            if ($this->io->level() >= ConsoleIo::VERBOSE) {
+                $this->io->info(sprintf('Background task finished: %s (exit code: %d)', $mutexName, $exitCode));
+            }
         }
 
         return static::CODE_SUCCESS;
+    }
+
+    /**
+     * Get the runtime of the background task in seconds.
+     *
+     * The start time is passed through the environment by the launching
+     * process; when it is absent the runtime is unknown.
+     *
+     * @return float|null
+     */
+    protected function runtime(): ?float
+    {
+        $startedAt = getenv(Event::STARTED_AT_ENV);
+
+        if ($startedAt === false || !is_numeric($startedAt)) {
+            return null;
+        }
+
+        return round(microtime(true) - (float)$startedAt, 2);
     }
 }

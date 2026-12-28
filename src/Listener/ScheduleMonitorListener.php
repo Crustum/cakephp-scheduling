@@ -29,6 +29,7 @@ class ScheduleMonitorListener implements EventListenerInterface
             'Scheduling.ScheduledTaskFinished' => 'afterTask',
             'Scheduling.ScheduledTaskFailed' => 'taskFailed',
             'Scheduling.ScheduledTaskSkipped' => 'taskSkipped',
+            'Scheduling.ScheduledBackgroundTaskFinished' => 'backgroundTaskFinished',
         ];
     }
 
@@ -71,28 +72,100 @@ class ScheduleMonitorListener implements EventListenerInterface
             return;
         }
 
+        if ($task->runInBackground) {
+            return;
+        }
+
+        if (($task->exitCode ?? 0) !== 0) {
+            return;
+        }
+
         $taskName = $this->getTaskName($task);
 
-        if ($taskName) {
-            $runtime = $event->getData('runtime') ?? 0;
-            /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
-            $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
-
-            $meta = [
-                'runtime' => $runtime,
-                'exit_code' => 0,
-                'memory' => memory_get_usage(true),
-            ];
-
-            if ($task->shouldStoreOutputInDb()) {
-                $output = $this->getTaskOutput($task);
-                if ($output !== null) {
-                    $meta['output'] = $output;
-                }
-            }
-
-            $MonitoredTasks->markAsFinished($taskName, $meta);
+        if (!$taskName) {
+            return;
         }
+
+        /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
+        $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+
+        if ($task->skippedBecauseOverlapping) {
+            $MonitoredTasks->markAsSkipped($taskName, [
+                'skip_reason' => 'overlapping',
+            ]);
+
+            return;
+        }
+
+        $runtime = $event->getData('runtime') ?? 0;
+
+        $MonitoredTasks->markAsFinished($taskName, $this->finishedMeta($task, (float)$runtime));
+    }
+
+    /**
+     * Handle background task completion event.
+     *
+     * Background tasks are recorded here, at actual completion, rather
+     * than when the foreground launch-time finished event fires.
+     *
+     * @param \Cake\Event\EventInterface $event The event
+     * @return void
+     */
+    public function backgroundTaskFinished(EventInterface $event): void
+    {
+        $task = $event->getData('event');
+
+        if (!$task->shouldMonitor()) {
+            return;
+        }
+
+        $taskName = $this->getTaskName($task);
+
+        if (!$taskName) {
+            return;
+        }
+
+        /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
+        $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
+
+        $runtimeSeconds = $event->getData('runtime');
+        $runtimeMs = is_numeric($runtimeSeconds) ? round((float)$runtimeSeconds * 1000.0, 2) : 0.0;
+        $exitCode = $task->exitCode ?? 0;
+        $meta = $this->finishedMeta($task, $runtimeMs);
+
+        if ($exitCode !== 0) {
+            $meta['failure_message'] = sprintf('Background task failed with exit code [%d].', $exitCode);
+            $MonitoredTasks->markAsFailed($taskName, $meta);
+
+            return;
+        }
+
+        $MonitoredTasks->markAsFinished($taskName, $meta);
+    }
+
+    /**
+     * Build the metadata recorded for a finished task.
+     *
+     * @param \Crustum\Scheduling\Event $task The scheduled task
+     * @param float $runtimeMs The runtime in milliseconds
+     * @return array<string, mixed> The metadata
+     */
+    protected function finishedMeta(Event $task, float $runtimeMs): array
+    {
+        $meta = [
+            'runtime' => $runtimeMs,
+            'exit_code' => $task->exitCode ?? 0,
+            'memory' => memory_get_usage(true),
+        ];
+
+        if ($task->shouldStoreOutputInDb()) {
+            $output = $this->getTaskOutput($task);
+            if ($output !== null) {
+                $meta['output'] = $output;
+            }
+        }
+
+        return $meta;
     }
 
     /**
@@ -116,9 +189,18 @@ class ScheduleMonitorListener implements EventListenerInterface
             /** @var \Crustum\Scheduling\Model\Table\MonitoredScheduledTasksTable $MonitoredTasks */
             $MonitoredTasks = TableRegistry::getTableLocator()->get('Crustum/Scheduling.MonitoredScheduledTasks');
 
+            $exitCode = $task->exitCode ?? null;
+            if (!$exitCode) {
+                $exitCode = $exception ? (int)$exception->getCode() : 0;
+            }
+            if (!$exitCode) {
+                $exitCode = 1;
+            }
+
             $meta = [
                 'failure_message' => $exception ? $exception->getMessage() : 'Unknown error',
-                'exit_code' => $exception ? $exception->getCode() : 1,
+                'exit_code' => $exitCode,
+                'runtime' => $event->getData('runtime') ?? 0,
                 'memory' => memory_get_usage(true),
             ];
 

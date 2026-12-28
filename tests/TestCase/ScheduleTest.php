@@ -9,6 +9,7 @@ use Cake\TestSuite\TestCase;
 use Crustum\Scheduling\CacheEventMutex;
 use Crustum\Scheduling\CallbackEvent;
 use Crustum\Scheduling\Command\BaseSchedulerCommand;
+use Crustum\Scheduling\CommandBuilder;
 use Crustum\Scheduling\Event;
 use Crustum\Scheduling\Event\ScheduledTaskFailed;
 use Crustum\Scheduling\Event\ScheduledTaskFinished;
@@ -154,6 +155,44 @@ class ScheduleTest extends TestCase
         $this->assertTrue($beforeCalled);
     }
 
+    public function testGroupAttributesAppliedOnceWhenEventHasOwnAttributes(): void
+    {
+        $filterCalls = 0;
+        $schedule = $this->createSchedule();
+        $schedule->when(function () use (&$filterCalls): bool {
+            $filterCalls++;
+
+            return true;
+        })->daily()->group(function (Schedule $schedule): void {
+            $schedule->hourly()->command('php -v');
+            $schedule->command('php -m');
+        });
+
+        $events = $schedule->events();
+
+        $events[0]->filtersPass();
+        $this->assertSame(1, $filterCalls);
+
+        $events[1]->filtersPass();
+        $this->assertSame(2, $filterCalls);
+    }
+
+    public function testGroupPendingMergeTransfersMonitorAttributes(): void
+    {
+        $schedule = $this->createSchedule();
+        $schedule->useMonitoring()->monitorName('grouped-task')->graceTimeInMinutes(30)->storeOutputInDb()
+            ->group(function (Schedule $schedule): void {
+                $schedule->command('php -v')->everyMinute();
+            });
+
+        $event = $schedule->events()[0];
+
+        $this->assertTrue($event->shouldMonitor());
+        $this->assertSame('grouped-task', $event->getMonitorName());
+        $this->assertSame(30, $event->getGraceTimeInMinutes());
+        $this->assertTrue($event->shouldStoreOutputInDb());
+    }
+
     public function testAlwaysOnOneServerDisabledByDefault(): void
     {
         $schedule = $this->createSchedule();
@@ -180,6 +219,63 @@ class ScheduleTest extends TestCase
         }
     }
 
+    public function testCommandWithExistingCakePrefixIsNotDuplicated(): void
+    {
+        $schedule = $this->createSchedule();
+
+        $plain = $schedule->command('foo bar');
+        $prefixed = $schedule->command(CommandBuilder::getCakeCommandPrefix() . 'foo bar');
+        $bare = $schedule->command(CommandBuilder::getCakeScriptPath() . ' foo bar');
+
+        $this->assertSame($plain->getCommand(), $prefixed->getCommand());
+        $this->assertSame($plain->getCommand(), $bare->getCommand());
+        $this->assertSame($plain->mutexName(), $prefixed->mutexName());
+        $this->assertSame($plain->mutexName(), $bare->mutexName());
+    }
+
+    public function testWithAttributesCarriesMetadataToEvents(): void
+    {
+        $schedule = $this->createSchedule();
+        $event = $schedule->daily()->withAttributes(['team' => 'platform'])->command('php -v');
+
+        $this->assertSame(['team' => 'platform'], $event->attributes);
+
+        $event->withAttributes(['owner' => 'ops']);
+        $this->assertSame(['team' => 'platform', 'owner' => 'ops'], $event->attributes);
+        $this->assertSame(['team' => 'platform', 'owner' => 'ops'], $event->getAttributes());
+    }
+
+    public function testSendOutputToInsideGroupAppliesToEveryEvent(): void
+    {
+        $schedule = $this->createSchedule();
+
+        $schedule->daily()->sendOutputTo('/tmp/group-output.log')->group(function (Schedule $group): void {
+            $group->command('php -v');
+            $group->command('php -m');
+        });
+
+        $events = $schedule->events();
+        $this->assertCount(2, $events);
+        $this->assertSame('/tmp/group-output.log', $events[0]->output);
+        $this->assertSame('/tmp/group-output.log', $events[1]->output);
+    }
+
+    public function testEmailOutputToThroughPendingEnsuresCapture(): void
+    {
+        $schedule = $this->createSchedule();
+        $event = $schedule->daily()->emailOutputTo('ops@example.com')->command('php -v');
+
+        $this->assertNotSame($event->getDefaultOutput(), $event->output);
+    }
+
+    public function testScheduleTimezoneAcceptsBackedEnum(): void
+    {
+        $schedule = new Schedule(TimezoneEnum::EuropeLondon);
+        $event = $schedule->command('php -v');
+
+        $this->assertSame('Europe/London', $event->timezone);
+    }
+
     public function testWhenTaskRunsLongerThan(): void
     {
         $schedule = $this->createSchedule();
@@ -201,6 +297,33 @@ class ScheduleTest extends TestCase
 
         EventManager::instance()->off('Scheduling.ScheduledTaskFinished');
         EventManager::instance()->off('Scheduling.ScheduledTaskFailed');
+    }
+
+    public function testWhenTaskRunsLongerThanDoesNotFireTwiceForFailingTask(): void
+    {
+        $schedule = $this->createSchedule();
+        $task = $schedule->command('php -v');
+        $task->exitCode = 1;
+
+        $called = 0;
+        $schedule->whenTaskRunsLongerThan(5.0, function ($event, $runtime) use ($task, &$called): void {
+            if ($event === $task) {
+                $called++;
+            }
+        });
+
+        $command = $this->createStub(BaseSchedulerCommand::class);
+
+        try {
+            EventManager::instance()->dispatch(new ScheduledTaskFinished($command, $task, 10.0));
+            $this->assertSame(0, $called);
+
+            EventManager::instance()->dispatch(new ScheduledTaskFailed($command, $task, new RuntimeException('nope'), 10.0));
+            $this->assertSame(1, $called);
+        } finally {
+            EventManager::instance()->off('Scheduling.ScheduledTaskFinished');
+            EventManager::instance()->off('Scheduling.ScheduledTaskFailed');
+        }
     }
 
     public function testWhenTaskRunsLongerThanHandlesFailedTasks(): void

@@ -7,7 +7,9 @@ use Cake\Chronos\Chronos;
 use Cake\Console\TestSuite\ConsoleIntegrationTestTrait;
 use Cake\Core\Configure;
 use Cake\TestSuite\TestCase;
+use Crustum\Scheduling\CommandBuilder;
 use Crustum\Scheduling\Schedule;
+use ReflectionFunction;
 use TestApp\Application;
 
 class ScheduleListCommandTest extends TestCase
@@ -52,6 +54,31 @@ class ScheduleListCommandTest extends TestCase
         $this->assertOutputContains('Found 2 scheduled event(s)');
         $this->assertOutputContains('echo "daily"');
         $this->assertOutputContains('echo "hourly"');
+    }
+
+    public function testListSortsByNextRunWithNextOption(): void
+    {
+        Chronos::setTestNow('2026-01-15 12:00:00');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('echo "later"')->dailyAt('01:00');
+            $schedule->command('echo "sooner"')->dailyAt('13:00');
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule list --next');
+
+            $this->assertExitSuccess();
+            $output = $this->out->output();
+            $soonerPosition = strpos($output, 'sooner');
+            $laterPosition = strpos($output, 'later');
+            $this->assertNotFalse($soonerPosition);
+            $this->assertNotFalse($laterPosition);
+            $this->assertLessThan($laterPosition, $soonerPosition);
+        } finally {
+            Chronos::setTestNow();
+        }
     }
 
     public function testListWithVerboseOutput(): void
@@ -192,6 +219,106 @@ class ScheduleListCommandTest extends TestCase
         } finally {
             Chronos::setTestNow();
             Configure::write('App.defaultTimezone', $previousTimezone);
+        }
+    }
+
+    public function testListJsonNormalizesCommandUnlessVerbose(): void
+    {
+        Chronos::setTestNow('2026-01-15 12:00:00');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('inspire')->everyMinute();
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule list --json');
+            $this->assertExitSuccess();
+            $data = json_decode($this->out->output(), true);
+            $this->assertSame(
+                'php ' . CommandBuilder::getCakeScriptPath() . ' inspire',
+                $data[0]['command'],
+            );
+
+            $this->exec('schedule list --json --verbose');
+            $this->assertExitSuccess();
+            $verboseData = json_decode($this->out->output(), true);
+            $this->assertStringContainsString(PHP_BINARY, $verboseData[0]['command']);
+        } finally {
+            Chronos::setTestNow();
+        }
+    }
+
+    public function testListJsonShowsClosureLocation(): void
+    {
+        Chronos::setTestNow('2026-01-15 12:00:00');
+
+        try {
+            $callback = function (): void {
+            };
+            $schedule = new Schedule();
+            $schedule->call($callback)->everyMinute();
+            $schedule->call(fn(): null => null)->name('named-task')->everyMinute();
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule list --json');
+            $this->assertExitSuccess();
+
+            $data = json_decode($this->out->output(), true);
+            $this->assertIsArray($data);
+            $reflection = new ReflectionFunction($callback);
+            $expectedLocation = str_replace(ROOT . DS, '', (string)$reflection->getFileName())
+                . ':' . $reflection->getStartLine();
+            $this->assertSame('Closure at: ' . $expectedLocation, $data[0]['command']);
+            $this->assertSame('named-task', $data[1]['command']);
+        } finally {
+            Chronos::setTestNow();
+        }
+    }
+
+    public function testListJsonRepeatableNextDueUsesCeilRule(): void
+    {
+        Chronos::setTestNow('2026-01-15 12:00:30 UTC');
+        $previousTimezone = Configure::read('App.defaultTimezone');
+        Configure::write('App.defaultTimezone', 'UTC');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('echo "tick"')->everyMinute()->everySecond()->timezone('UTC');
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule list --json');
+            $this->assertExitSuccess();
+
+            $data = json_decode($this->out->output(), true);
+            $this->assertSame('2026-01-15 12:00:31 +00:00', $data[0]['next_due_date']);
+        } finally {
+            Chronos::setTestNow();
+            Configure::write('App.defaultTimezone', $previousTimezone);
+        }
+    }
+
+    public function testListNumbersRowsPerEvent(): void
+    {
+        Chronos::setTestNow('2026-01-15 12:00:00');
+
+        try {
+            $schedule = new Schedule();
+            $schedule->command('echo "twice"')->cron('0 13,17 1 * *')->timezone('America/Los_Angeles');
+            $schedule->command('echo "next"')->daily();
+
+            $this->mockService(Schedule::class, fn(): Schedule => $schedule);
+
+            $this->exec('schedule list --timezone=UTC');
+            $this->assertExitSuccess();
+
+            $output = strip_tags($this->out->output());
+            $this->assertSame(2, preg_match_all('/^1\. /m', $output));
+            $this->assertSame(1, preg_match_all('/^2\. /m', $output));
+        } finally {
+            Chronos::setTestNow();
         }
     }
 

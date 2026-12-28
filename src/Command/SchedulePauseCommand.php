@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Command;
 
 use Cake\Console\ConsoleOptionParser;
-use Crustum\Scheduling\Event\SchedulePaused;
 use Crustum\Scheduling\Schedule;
 
 /**
@@ -59,9 +58,9 @@ class SchedulePauseCommand extends BaseSchedulerCommand
             return static::CODE_ERROR;
         }
 
-        Schedule::pause();
-        $this->dispatchSchedulerEvent(new SchedulePaused($this));
-        $this->io->success('Scheduled task processing has been paused.');
+        Schedule::pause($this);
+
+        $this->io->info('Scheduled task processing has been paused.');
 
         return static::CODE_SUCCESS;
     }

@@ -225,6 +225,11 @@ class FrequencyTest extends TestCase
         $this->assertSame('0 0 1 1-12/3 *', $this->event->quarterly()->getExpression());
     }
 
+    public function testQuarterlyOn(): void
+    {
+        $this->assertSame('30 2 15 1-12/3 *', $this->event->quarterlyOn(15, '2:30')->getExpression());
+    }
+
     public function testYearly(): void
     {
         $this->assertSame('0 0 1 1 *', $this->event->yearly()->getExpression());

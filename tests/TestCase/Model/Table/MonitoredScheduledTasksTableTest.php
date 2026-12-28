@@ -192,109 +192,131 @@ class MonitoredScheduledTasksTableTest extends TestCase
         $this->assertEquals($completedTask->get('name'), $completedTasks[0]->get('name'));
     }
 
+    public function testFindRunningAfterRestartAfterSuccess(): void
+    {
+        $task = $this->table->newEntity([
+            'name' => 'restart-task-' . uniqid(),
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_started' => DateTime::now(),
+            'last_finished' => DateTime::now()->subMinutes(10),
+        ]);
+        $this->table->saveOrFail($task);
+
+        $runningTasks = $this->table->findRunning($this->table->find(), [])->toArray();
+
+        $this->assertCount(1, $runningTasks);
+        $this->assertEquals($task->get('name'), $runningTasks[0]->get('name'));
+    }
+
+    public function testFindCompletedAfterPreviousFailure(): void
+    {
+        $task = $this->table->newEntity([
+            'name' => 'recovered-task-' . uniqid(),
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_failed' => DateTime::now()->subMinutes(20),
+            'last_finished' => DateTime::now(),
+        ]);
+        $this->table->saveOrFail($task);
+
+        $completedTasks = $this->table->findCompleted($this->table->find(), [])->toArray();
+
+        $this->assertCount(1, $completedTasks);
+        $this->assertEquals($task->get('name'), $completedTasks[0]->get('name'));
+    }
+
+    public function testFindFailedExcludesCurrentlyRunningRetry(): void
+    {
+        $task = $this->table->newEntity([
+            'name' => 'retry-task-' . uniqid(),
+            'type' => 'cake_command',
+            'cron_expression' => '* * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_started' => DateTime::now(),
+            'last_finished' => DateTime::now()->subMinutes(30),
+            'last_failed' => DateTime::now()->subMinutes(20),
+        ]);
+        $this->table->saveOrFail($task);
+
+        $failedTasks = $this->table->findFailed($this->table->find(), [])->toArray();
+
+        $this->assertCount(0, $failedTasks);
+    }
+
     public function testFindOverdue(): void
     {
         $overdueTask = $this->table->newEntity([
             'name' => 'overdue-task-' . uniqid(),
             'type' => 'cake_command',
-            'cron_expression' => '* * * * *',
+            'cron_expression' => '0 * * * *',
             'grace_time_in_minutes' => 5,
-            'last_started' => DateTime::now()->subMinutes(10),
+            'last_finished' => DateTime::now()->subHours(2),
         ]);
         $this->table->saveOrFail($overdueTask);
 
-        $query = $this->table->find();
-        $overdueQuery = $this->table->findOverdue($query, []);
-        $overdueTasks = $overdueQuery->toArray();
+        $overdueTasks = $this->table->findOverdue($this->table->find(), [])->toArray();
 
         $this->assertCount(1, $overdueTasks);
         $this->assertEquals($overdueTask->get('name'), $overdueTasks[0]->get('name'));
     }
 
-    public function testFindOverdueWithCustomGraceTime(): void
+    public function testFindOverdueNotOverdueWithinGrace(): void
     {
-        $graceTime = 15;
-        $notOverdueTask = $this->table->newEntity([
+        $task = $this->table->newEntity([
             'name' => 'not-overdue-' . uniqid(),
             'type' => 'cake_command',
-            'cron_expression' => '* * * * *',
-            'grace_time_in_minutes' => $graceTime,
-            'last_started' => DateTime::now()->subMinutes($graceTime),
+            'cron_expression' => '0 0 * * *',
+            'grace_time_in_minutes' => 5,
+            'last_finished' => DateTime::now()->subMinutes(10),
         ]);
-        $this->table->saveOrFail($notOverdueTask);
+        $this->table->saveOrFail($task);
 
-        $overdueTask = $this->table->newEntity([
-            'name' => 'overdue-custom-' . uniqid(),
-            'type' => 'cake_command',
-            'cron_expression' => '* * * * *',
-            'grace_time_in_minutes' => $graceTime,
-            'last_started' => DateTime::now()->subMinutes($graceTime + 1),
-        ]);
-        $this->table->saveOrFail($overdueTask);
-
-        $query = $this->table->find();
-        $overdueQuery = $this->table->findOverdue($query, ['grace_time_minutes' => $graceTime]);
-        $overdueTasks = $overdueQuery->toArray();
-
-        $this->assertCount(1, $overdueTasks);
-        $this->assertEquals($overdueTask->get('name'), $overdueTasks[0]->get('name'));
-    }
-
-    public function testFindOverdueAtExactGraceTime(): void
-    {
-        $graceTime = 5;
-        $taskAtGraceTime = $this->table->newEntity([
-            'name' => 'at-grace-time-' . uniqid(),
-            'type' => 'cake_command',
-            'cron_expression' => '* * * * *',
-            'grace_time_in_minutes' => $graceTime,
-            'last_started' => DateTime::now()->subMinutes($graceTime),
-        ]);
-        $this->table->saveOrFail($taskAtGraceTime);
-
-        $query = $this->table->find();
-        $overdueQuery = $this->table->findOverdue($query, ['grace_time_minutes' => $graceTime]);
-        $overdueTasks = $overdueQuery->toArray();
+        $overdueTasks = $this->table->findOverdue($this->table->find(), [])->toArray();
 
         $this->assertCount(0, $overdueTasks);
     }
 
-    public function testFindOverdueOneSecondOverGraceTime(): void
+    public function testFindOverdueUsesPerTaskGraceTime(): void
     {
-        $graceTime = 5;
-        $taskOneSecondOver = $this->table->newEntity([
-            'name' => 'one-second-over-' . uniqid(),
+        $longGraceTask = $this->table->newEntity([
+            'name' => 'long-grace-' . uniqid(),
             'type' => 'cake_command',
-            'cron_expression' => '* * * * *',
-            'grace_time_in_minutes' => $graceTime,
-            'last_started' => DateTime::now()->subMinutes($graceTime)->subSeconds(1),
+            'cron_expression' => '0 * * * *',
+            'grace_time_in_minutes' => 180,
+            'last_finished' => DateTime::now()->subHours(2),
         ]);
-        $this->table->saveOrFail($taskOneSecondOver);
+        $this->table->saveOrFail($longGraceTask);
 
-        $query = $this->table->find();
-        $overdueQuery = $this->table->findOverdue($query, ['grace_time_minutes' => $graceTime]);
-        $overdueTasks = $overdueQuery->toArray();
+        $shortGraceTask = $this->table->newEntity([
+            'name' => 'short-grace-' . uniqid(),
+            'type' => 'cake_command',
+            'cron_expression' => '0 * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_finished' => DateTime::now()->subHours(2),
+        ]);
+        $this->table->saveOrFail($shortGraceTask);
+
+        $overdueTasks = $this->table->findOverdue($this->table->find(), [])->toArray();
 
         $this->assertCount(1, $overdueTasks);
-        $this->assertEquals($taskOneSecondOver->get('name'), $overdueTasks[0]->get('name'));
+        $this->assertEquals($shortGraceTask->get('name'), $overdueTasks[0]->get('name'));
     }
 
-    public function testFindOverdueExcludesFinishedTasks(): void
+    public function testFindOverdueGraceOptionOverridesPerTaskGrace(): void
     {
-        $graceTime = 5;
-        $finishedTask = $this->table->newEntity([
-            'name' => 'finished-not-overdue-' . uniqid(),
+        $task = $this->table->newEntity([
+            'name' => 'override-grace-' . uniqid(),
             'type' => 'cake_command',
-            'cron_expression' => '* * * * *',
-            'grace_time_in_minutes' => $graceTime,
-            'last_started' => DateTime::now()->subMinutes($graceTime + 10),
-            'last_finished' => DateTime::now()->subMinutes($graceTime + 5),
+            'cron_expression' => '0 * * * *',
+            'grace_time_in_minutes' => 5,
+            'last_finished' => DateTime::now()->subHours(2),
         ]);
-        $this->table->saveOrFail($finishedTask);
+        $this->table->saveOrFail($task);
 
-        $query = $this->table->find();
-        $overdueQuery = $this->table->findOverdue($query, ['grace_time_minutes' => $graceTime]);
-        $overdueTasks = $overdueQuery->toArray();
+        $overdueTasks = $this->table->findOverdue($this->table->find(), ['grace_time_minutes' => 180])->toArray();
 
         $this->assertCount(0, $overdueTasks);
     }

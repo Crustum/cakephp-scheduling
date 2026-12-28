@@ -22,8 +22,11 @@ class PendingEventAttributes
         'before',
         'after',
         'then',
+        'thenWithOutput',
         'onSuccess',
+        'onSuccessWithOutput',
         'onFailure',
+        'onFailureWithOutput',
         'pingBefore',
         'pingBeforeIf',
         'thenPing',
@@ -32,6 +35,11 @@ class PendingEventAttributes
         'pingOnSuccessIf',
         'pingOnFailure',
         'pingOnFailureIf',
+        'sendOutputTo',
+        'appendOutputTo',
+        'emailOutputTo',
+        'emailWrittenOutputTo',
+        'emailOutputOnFailure',
     ];
 
     /**
@@ -53,7 +61,7 @@ class PendingEventAttributes
      *
      * @var array<int, array{0: string, 1: array<mixed>}>
      */
-    protected array $macros = [];
+    protected array $deferredCalls = [];
 
     /**
      * Create a new pending event attributes instance.
@@ -83,6 +91,73 @@ class PendingEventAttributes
     }
 
     /**
+     * Record an output redirection to replay on each created event.
+     *
+     * @param string $location The output location
+     * @param bool $append Whether to append to the file
+     * @return $this
+     */
+    public function sendOutputTo(string $location, bool $append = false): static
+    {
+        $this->deferredCalls[] = ['sendOutputTo', [$location, $append]];
+
+        return $this;
+    }
+
+    /**
+     * Record an output append to replay on each created event.
+     *
+     * @param string $location The output location
+     * @return $this
+     */
+    public function appendOutputTo(string $location): static
+    {
+        $this->deferredCalls[] = ['appendOutputTo', [$location]];
+
+        return $this;
+    }
+
+    /**
+     * Record an e-mail output request to replay on each created event.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @param bool $onlyIfOutputExists Whether to send only when output exists
+     * @return $this
+     */
+    public function emailOutputTo(string|array $addresses, bool $onlyIfOutputExists = true): static
+    {
+        $this->deferredCalls[] = ['emailOutputTo', [$addresses, $onlyIfOutputExists]];
+
+        return $this;
+    }
+
+    /**
+     * Record a written-output e-mail request to replay on each created event.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @return $this
+     */
+    public function emailWrittenOutputTo(string|array $addresses): static
+    {
+        $this->deferredCalls[] = ['emailOutputTo', [$addresses, true]];
+
+        return $this;
+    }
+
+    /**
+     * Record a failure e-mail request to replay on each created event.
+     *
+     * @param array<int, string>|string $addresses The recipient addresses
+     * @return $this
+     */
+    public function emailOutputOnFailure(string|array $addresses): static
+    {
+        $this->deferredCalls[] = ['emailOutputOnFailure', [$addresses]];
+
+        return $this;
+    }
+
+    /**
      * Merge the current attributes into the given event.
      *
      * @param \Crustum\Scheduling\Event $event The event
@@ -95,6 +170,10 @@ class PendingEventAttributes
 
         if ($this->description !== null) {
             $event->name($this->description);
+        }
+
+        if ($this->attributes !== []) {
+            $event->withAttributes($this->attributes);
         }
 
         if ($this->timezone !== null) {
@@ -117,6 +196,14 @@ class PendingEventAttributes
             $event->withoutOverlapping($this->expiresAt, $this->releaseOnTerminationSignals);
         }
 
+        if ($this->overlapMutex instanceof EventMutexInterface) {
+            $event->preventOverlapsUsing($this->overlapMutex);
+        }
+
+        if ($this->mutexNameResolver !== null) {
+            $event->createMutexNameUsing($this->mutexNameResolver);
+        }
+
         if ($this->onOneServer) {
             $event->onOneServer();
         }
@@ -137,7 +224,23 @@ class PendingEventAttributes
             $event->skip($reject);
         }
 
-        foreach ($this->macros as [$method, $parameters]) {
+        if ($this->monitorName !== null) {
+            $event->monitorName($this->monitorName);
+        }
+
+        if ($this->graceTimeInMinutes !== null) {
+            $event->graceTimeInMinutes($this->graceTimeInMinutes);
+        }
+
+        if ($this->useMonitoring) {
+            $event->useMonitoring();
+        }
+
+        if ($this->storeOutputInDb) {
+            $event->storeOutputInDb();
+        }
+
+        foreach ($this->deferredCalls as [$method, $parameters]) {
             $event->{$method}(...$parameters);
         }
     }
@@ -152,7 +255,7 @@ class PendingEventAttributes
     public function __call(string $method, array $parameters): mixed
     {
         if (in_array($method, static::DEFERRED_EVENT_METHODS, true)) {
-            $this->macros[] = [$method, $parameters];
+            $this->deferredCalls[] = [$method, $parameters];
 
             return $this;
         }

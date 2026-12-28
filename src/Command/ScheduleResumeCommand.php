@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Crustum\Scheduling\Command;
 
 use Cake\Console\ConsoleOptionParser;
-use Crustum\Scheduling\Event\ScheduleResumed;
 use Crustum\Scheduling\Schedule;
 
 /**
@@ -53,9 +52,9 @@ class ScheduleResumeCommand extends BaseSchedulerCommand
      */
     public function execute(): ?int
     {
-        Schedule::resume();
-        $this->dispatchSchedulerEvent(new ScheduleResumed($this));
-        $this->io->success('Scheduled task processing has resumed.');
+        Schedule::resume($this);
+
+        $this->io->info('Scheduled task processing has resumed.');
 
         return static::CODE_SUCCESS;
     }
